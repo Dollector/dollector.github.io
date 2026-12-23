@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dependencies } from '../../package.json'
-import license from '../../LICENSE?raw'
+import license from '../../LICENSE.md?raw'
 
 export async function GET() {
   const notices = new Map<string, string[]>()
