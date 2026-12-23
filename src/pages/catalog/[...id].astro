@@ -1,0 +1,17 @@
+---
+import Main from '../../layouts/Main.astro'
+import Archive from '../../reference/Archive.vue'
+import { archiveIds, cards } from '../../game/deck'
+import { pageTitle } from '../../game/routes'
+
+export function getStaticPaths() {
+  return [undefined, ...archiveIds].map((id) => ({ params: { id } }))
+}
+
+const { id } = Astro.params
+const title = id ? cards[id]!.name + ' — ' + pageTitle('catalog') : pageTitle('catalog')
+---
+
+<Main title={title}>
+  <Archive client:load deferList={!!id} />
+</Main>
