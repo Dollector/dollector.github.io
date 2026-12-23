@@ -1,0 +1,35 @@
+{
+  "name": "dollector",
+  "version": "0.1.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "astro dev --host 127.0.0.1",
+    "preview": "astro preview --host 127.0.0.1",
+    "check": "vue-tsc --noEmit && astro check",
+    "build": "npm run check && astro build",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "dependencies": {
+    "@astrojs/vue": "7.1.7",
+    "@fontsource-variable/manrope": "5.3.2",
+    "@fontsource-variable/playfair-display": "5.3.1",
+    "@lucide/vue": "1.95.0",
+    "astro": "7.5.3",
+    "vue": "3.5.48"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@types/node": "24.19.5",
+    "prettier": "3.10.3",
+    "prettier-plugin-astro": "1.1.2",
+    "typescript": "6.0.3",
+    "vue-tsc": "3.4.4"
+  }
+}

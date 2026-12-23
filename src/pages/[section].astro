@@ -1,0 +1,17 @@
+---
+import Main from '../layouts/Main.astro'
+import Play from '../components/Play.vue'
+import { pageTitle, sections, type Section } from '../game/routes'
+
+export function getStaticPaths() {
+  return (Object.keys(sections) as Section[])
+    .filter((name) => name !== 'play' && name !== 'catalog')
+    .map((name) => ({ params: { section: sections[name].path }, props: { name } }))
+}
+
+const { name } = Astro.props
+---
+
+<Main title={pageTitle(name)}>
+  <Play client:load />
+</Main>
