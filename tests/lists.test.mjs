@@ -52,7 +52,7 @@ test('empty and populated V1 lists keep stable codes and all ranks', () => {
 })
 
 test('both list formats preserve every chosen position and null ranks up to the whole catalogue', () => {
-  const ids = archiveIds.toReversed()
+  const ids = archiveIds.slice(0, 949).toReversed()
   for (const mode of modes) {
     for (const count of [1, 2, 10, 48, 437, 438, 693, 948, 949]) {
       const list = sample(mode, ids.slice(0, count))

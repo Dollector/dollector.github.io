@@ -5,9 +5,10 @@ import { cases, CASE_VERSION, type BoxGame } from '../game/cases'
 import { cards, caption, tiers } from '../game/deck'
 import Art from './Art.vue'
 
-const props = defineProps<{ game: BoxGame; other?: BoxGame }>()
+const props = defineProps<{ game: BoxGame; other?: BoxGame; imported?: number }>()
 const emit = defineEmits<{ detail: [id: string] }>()
 const index = ref(0)
+const fromCode = computed(() => index.value < (props.imported ?? 0))
 const playing = ref(false)
 const length = computed(() => Math.max(props.game.history.length, props.other?.history.length ?? 0))
 const results = computed(() =>
@@ -76,12 +77,17 @@ watch(playing, (active, _, cleanup) => {
     </div>
     <div class="presents">
       <div v-for="(record, i) in results" :key="i">
-        <p v-if="other" class="eyebrow">{{ i ? 'Другой игрок' : 'Твой выбор' }}</p>
+        <p v-if="other" class="eyebrow">
+          {{ i ? 'Другой игрок' : fromCode ? 'Из кода' : 'Твоё открытие' }}
+        </p>
         <button v-if="record" @click="details(record.id)">
           <Art :id="record.id" priority large />
           <b>{{ cards[record.id]!.name }}</b>
           <small>{{ caption(cards[record.id]!) }}</small>
-          <span>{{ cases[record.box]!.name }} · {{ tiers[record.tier] }}</span>
+          <span
+            >{{ cases[record.box]!.name }} · {{ tiers[record.tier]
+            }}<template v-if="!other && fromCode"> · Из кода</template></span
+          >
         </button>
         <p v-else class="hint">Нет открытия</p>
       </div>

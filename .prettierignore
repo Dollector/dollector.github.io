@@ -3,4 +3,5 @@ dist/
 .astro/
 package-lock.json
 public/
+src/data/products/
 src/art/

@@ -12,7 +12,15 @@ export default defineConfig({
       rolldownOptions: {
         output: {
           codeSplitting: {
-            groups: [{ name: 'catalog', test: /[\\/]reference[\\/]library\.ts$/ }],
+            groups: [
+              {
+                name: 'releases',
+                test: /[\\/]data[\\/]products[\\/].+\.json$/,
+                priority: 10,
+                maxSize: 420000,
+              },
+              { name: 'catalog', test: /[\\/]reference[\\/]library\.ts$/ },
+            ],
           },
         },
       },

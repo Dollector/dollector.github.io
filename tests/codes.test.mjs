@@ -11,10 +11,13 @@ import {
   restartGame,
   writeSeries,
 } from '../src/game/codes.ts'
-import { baseFilter, cards, filterDeck, lines, muses } from '../src/game/deck.ts'
-import { advance, draw, seededRandom, start } from '../src/game/engine.ts'
+import { baseFilter, cards, filterDeck } from '../src/game/deck.ts'
+import { advance, draw, replayRounds, seededRandom, start } from '../src/game/engine.ts'
 import { predictionCodesV1 } from '../src/game/predictionCodes.ts'
+import { secureRandom } from '../src/game/random.ts'
 
+const lines = [...new Set(predictionCodesV1.map((id) => cards[id].line))]
+const muses = [...new Set(predictionCodesV1.flatMap((id) => cards[id].characters))]
 const modes = ['build', 'cup']
 const pair = {
   size: 0,
@@ -168,6 +171,40 @@ test('legacy runoff counts and ranks must be valid even when the checksum is cor
     assert.throws(() => readGame(code), RangeError)
 })
 
+test('secure draws include zero and exclude one at the entropy boundaries', (t) => {
+  let word = 0
+  t.mock.method(crypto, 'getRandomValues', (words) => words.fill(word))
+  assert.equal(secureRandom(), 0)
+  word = 0xffffffff
+  assert.equal(secureRandom(), 1 - 2 ** -53)
+})
+
+test('new deals use Web Crypto and replay the exact cards without regenerating the deck', (t) => {
+  t.mock.method(Math, 'random', () => {
+    throw new Error('unexpected Math.random')
+  })
+  const random = t.mock.method(crypto, 'getRandomValues')
+  for (const mode of modes) {
+    for (const settings of [baseFilter(), pair, { ...baseFilter(), size: 0 }]) {
+      const before = random.mock.callCount()
+      const game = createGame(mode, settings)
+      const after = random.mock.callCount()
+      assert.ok(after > before)
+      assert.ok(!('seed' in game))
+      const available = filterDeck(settings).map((card) => card.id)
+      assert.equal(game.pool.length, settings.size || available.length)
+      const allowed = new Set(available)
+      assert.ok(game.pool.every((id) => allowed.has(id)))
+      check(play(game, 1), game)
+      check(
+        replayRounds(game, game.total, (match) => match.ids.slice(0, match.take)),
+        game,
+      )
+      assert.equal(random.mock.callCount(), after)
+    }
+  }
+})
+
 test('seeded games do not use global randomness for dealing or draws', (t) => {
   t.mock.method(Math, 'random', () => {
     throw new Error('unexpected random source')
@@ -241,9 +278,10 @@ test('old explicit pools preserve every choice without a seed', () => {
   }
 })
 
-test('full archive games stay compact and never discard earlier moves', () => {
+test('full legacy archive games stay compact and never discard earlier moves', () => {
   for (const mode of modes) {
-    const original = createGame(mode, { ...baseFilter(), size: 0 }, 778)
+    const original = readGame(mode === 'cup' ? 'DL-72222-53A22-2TZ3' : 'DL-62222-53A22-2FB2')
+    assert.equal(original.seed, 778)
     assert.ok(gameCode(original).length <= 20)
     const count = original.total
     const result = play(original, count)
@@ -335,7 +373,8 @@ test('invalid inputs never silently change the original deal', () => {
     { muses: [muses[0], muses[0]] },
   ])
     assert.throws(() => createGame('cup', { ...baseFilter(), ...bad }, 2), RangeError)
-  const game = play(createGame('build', baseFilter(), 35), 2)
+  const game = play(readGame('DL-62222-26E82-2QGA'), 2)
+  assert.equal(game.seed, 35)
   assert.throws(() => gameCode({ ...game, seed: 36 }), RangeError)
   assert.throws(() => gameCode({ ...game, history: game.history.slice(1) }, true), RangeError)
   game.history[0].ids.reverse()

@@ -16,15 +16,18 @@ const vKeepQuery = {
   },
 }
 const terms = ref('')
+const limits = ref<Record<string, number>>({})
+watch(terms, () => (limits.value = {}))
 const panelTitle = computed(() => (filtering.value === 'random' ? 'Случайный выбор' : 'Фильтры'))
 const filterCount = computed(() => Object.values(filters.value).flat().length)
 
 const choices = computed(() => {
   const parts = words(terms.value)
-  return groups.value
+  return props.catalog.facetsForBrands.value
     .map((group) => ({
       ...group,
       values: group.values.filter((value) => {
+        if (!terms.value.trim()) return true
         const text = fold(value + ' ' + (aliases[value] ?? ''))
         return parts.every((word) => text.includes(word))
       }),
@@ -72,7 +75,8 @@ function toggle(values: string[], item: string) {
       </button>
       <label class="order">
         <select v-model="order" aria-label="Порядок выпусков">
-          <option value="default">По сериям</option>
+          <option value="default">{{ catalog.mixBrands ? 'Вперемешку' : 'По сериям' }}</option>
+          <option v-if="catalog.mixBrands" value="series">По сериям</option>
           <option value="recent">Сначала новые</option>
           <option value="first">Сначала ранние</option>
           <option value="name">По имени</option>
@@ -117,7 +121,7 @@ function toggle(values: string[], item: string) {
         <legend>{{ group.title }}</legend>
         <div class="choices">
           <button
-            v-for="item in group.values"
+            v-for="item in group.values.slice(0, limits[group.key] ?? 64)"
             :key="item"
             :aria-pressed="draft[group.key].includes(item)"
             @click="toggle(draft[group.key], item)"
@@ -127,6 +131,12 @@ function toggle(values: string[], item: string) {
               :style="{ backgroundColor: tierColors[tiers.indexOf(item)] }"
             />
             {{ item }}
+          </button>
+          <button
+            v-if="group.values.length > (limits[group.key] ?? 64)"
+            @click="limits[group.key] = (limits[group.key] ?? 64) + 80"
+          >
+            Показать ещё
           </button>
         </div>
       </fieldset>

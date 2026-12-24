@@ -309,6 +309,7 @@ a,
 }
 .top nav :is(a, button) {
   position: relative;
+  white-space: nowrap;
   font-size: 15px;
   font-weight: 700;
   display: flex;
@@ -324,7 +325,6 @@ a,
   transform: scaleX(0);
   border-radius: 3px 3px 0 0;
   background: var(--accent);
-  transition: transform 0.28s var(--ease);
 }
 .top nav a[aria-current] {
   color: var(--accent);
@@ -613,6 +613,11 @@ button:enabled:active {
     width: 92%;
   }
 }
+@media (max-width: 430px) {
+  .top nav svg {
+    display: none;
+  }
+}
 @media (max-width: 390px) {
   .tools {
     gap: 4px;
@@ -623,9 +628,6 @@ button:enabled:active {
   .top nav :is(a, button) {
     font-size: 13px;
   }
-  .top nav svg {
-    display: none;
-  }
   .primary,
   .secondary {
     padding: 11px 16px;
@@ -635,6 +637,18 @@ button:enabled:active {
 @media (max-width: 330px) {
   .tools .circle {
     width: 30px;
+  }
+}
+@media (max-width: 310px) {
+  .top nav :is(a, button) {
+    justify-content: center;
+    width: min(44px, 18vw);
+    gap: 0;
+    font-size: 0;
+  }
+  .top nav svg {
+    display: block;
+    width: 20px;
   }
 }
 @media (pointer: coarse) {
@@ -688,20 +702,19 @@ button:enabled:active {
   :root:has(.archive)::view-transition-new(root) {
     --shift: 12px;
   }
-  .section-entry main,
-  .section-entry .dedication {
+  [data-section-entry] main,
+  [data-section-entry] .dedication {
     animation: section-out 180ms ease-in reverse;
   }
-  .section-entry .top nav a::after {
-    transition: none;
-  }
-  .section-entry .top nav:not(.mark-ready) a:not([aria-current])::after {
-    transform: scaleX(1);
-  }
-  .section-entry .top nav:not(.mark-ready) a[aria-current]::after {
+  [data-section-entry] .top nav:not(.mark-ready) a[aria-current]::after {
     transform: scaleX(0);
   }
-  .section-entry .top nav.mark-ready a[aria-current]::after {
+  [data-section-entry='games'] .top nav:not(.mark-ready) a[data-page='games']::after,
+  [data-section-entry='archive'] .top nav:not(.mark-ready) a[data-page='archive']::after,
+  [data-section-entry='profile'] .top nav:not(.mark-ready) a[data-page='profile']::after {
+    transform: scaleX(1);
+  }
+  .top nav.mark-ready a[aria-current]::after {
     transform-origin: left;
     animation: section-mark 280ms var(--ease);
   }

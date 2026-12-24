@@ -1,6 +1,7 @@
 ---
 import { Image } from 'astro:assets'
 import dedication from '../art/dedication.png'
+import { pagePath, sections } from '../game/routes'
 import '@fontsource-variable/manrope/wght.css'
 import '@fontsource-variable/playfair-display/wght.css'
 import '@fontsource-variable/playfair-display/wght-italic.css'
@@ -10,6 +11,9 @@ import italicRu from '@fontsource-variable/playfair-display/files/playfair-displ
 import serifEn from '@fontsource-variable/playfair-display/files/playfair-display-latin-wght-normal.woff2?url'
 import '../styles/global.css'
 const { title } = Astro.props
+const base = pagePath('play')
+const catalog = sections.catalog.path
+const profile = sections.profile.path
 ---
 
 <!doctype html>
@@ -37,7 +41,7 @@ const { title } = Astro.props
     {[textRu, serifRu, italicRu, serifEn].map((href) => (
       <link rel="preload" as="font" href={href} type="font/woff2" crossorigin="anonymous" />
     ))}
-    <script is:inline>
+    <script is:inline define:vars={{ base, catalog, profile }}>
       const root = document.documentElement
       root.dataset.theme = 'light'
       try {
@@ -45,8 +49,19 @@ const { title } = Astro.props
       } catch {}
       if (!('CSSViewTransitionRule' in window) && document.referrer) {
         const from = new URL(document.referrer)
-        if (from.origin === location.origin && from.pathname !== location.pathname)
-          root.classList.add('section-entry')
+        if (
+          from.origin === location.origin &&
+          from.pathname !== location.pathname &&
+          from.pathname.startsWith(base)
+        ) {
+          const section = from.pathname.slice(base.length).split('/')[0]
+          root.dataset.sectionEntry =
+            section === catalog || section === 'archive'
+              ? 'archive'
+              : section === profile || section === 'wishlist'
+                ? 'profile'
+                : 'games'
+        }
       }
       window.addEventListener('dollector-theme', () => {
         root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'

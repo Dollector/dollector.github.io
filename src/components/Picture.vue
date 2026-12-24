@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { ImageOff } from '@lucide/vue'
 const props = defineProps<{
   src: string
-  fallback?: string
+  fallback?: string | string[]
+  eager?: boolean
   alt: string
   priority?: boolean
   srcset?: string
@@ -11,7 +12,9 @@ const props = defineProps<{
 }>()
 const ready = ref(false)
 const failed = ref(false)
-const retry = ref(false)
+const emit = defineEmits<{ settled: [] }>()
+const sources = computed(() => [...new Set([props.src].concat(props.fallback ?? []))])
+const attempt = ref(0)
 const img = ref<HTMLImageElement>()
 let version = 0
 watch(
@@ -20,12 +23,18 @@ watch(
     version++
     ready.value = false
     failed.value = false
-    retry.value = false
+    attempt.value = 0
   },
 )
-function handleError() {
-  if (!retry.value && props.fallback && props.fallback !== props.src) retry.value = true
-  else failed.value = true
+function handleError(event?: Event) {
+  if (failed.value || (event && event.currentTarget !== img.value)) return
+  version++
+  ready.value = false
+  if (attempt.value + 1 < sources.value.length) attempt.value++
+  else {
+    failed.value = true
+    emit('settled')
+  }
 }
 async function reveal() {
   const image = img.value
@@ -35,7 +44,10 @@ async function reveal() {
   try {
     await image.decode()
   } catch {}
-  if (rev === version && image.naturalWidth) ready.value = true
+  if (rev === version && image.naturalWidth && !ready.value) {
+    ready.value = true
+    emit('settled')
+  }
 }
 onMounted(reveal)
 </script>
@@ -43,11 +55,12 @@ onMounted(reveal)
   <span class="picture" :class="{ loaded: ready, failed }">
     <img
       ref="img"
-      :src="retry ? fallback : src"
+      :key="sources[attempt]"
+      :src="sources[attempt]"
       :alt="alt"
-      :srcset="retry ? undefined : srcset"
+      :srcset="attempt ? undefined : srcset"
       :sizes="sizes"
-      :loading="priority ? 'eager' : 'lazy'"
+      :loading="priority || eager ? 'eager' : 'lazy'"
       :fetchpriority="priority ? 'high' : 'auto'"
       decoding="async"
       @load="reveal"

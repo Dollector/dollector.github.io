@@ -2,7 +2,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { caseReels, tierColors } from '../game/caseReel'
 import { cases, type BoxGame, type Opening } from '../game/cases'
-import { cards, portraitPath } from '../game/deck'
+import ReferenceImage from '../reference/ReferenceImage.vue'
+import { cards } from '../game/deck'
 import Jewel from './Jewel.vue'
 import Spark from './Spark.vue'
 
@@ -32,9 +33,7 @@ function land() {
   if (++landed === reels.length) emit('land')
 }
 
-function settled(event: Event) {
-  const img = event.currentTarget as HTMLImageElement
-  if (img.naturalWidth) img.classList.add('ready')
+function settled() {
   if (--pending === 0) running.value = true
 }
 
@@ -67,16 +66,7 @@ onBeforeUnmount(() => clearTimeout(timeout))
             <div class="ticket">
               <div class="portrait">
                 <Spark v-if="!multiple" />
-                <img
-                  :src="portraitPath(slot.id)"
-                  :fetchpriority="i === target ? 'high' : 'auto'"
-                  alt=""
-                  width="192"
-                  height="192"
-                  decoding="async"
-                  @load="settled"
-                  @error="settled"
-                />
+                <ReferenceImage :id="slot.id" portrait :priority="i === target" @settled="settled" />
               </div>
               <template v-if="!multiple">
                 <strong>{{ cards[slot.id]!.name }}</strong>
@@ -200,15 +190,12 @@ onBeforeUnmount(() => clearTimeout(timeout))
   width: 28%;
   color: color-mix(in srgb, var(--gem) 36%, white);
 }
-.portrait img {
+.portrait :deep(.picture) {
   position: absolute;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  transition: opacity 0.18s;
+  inset: 0;
 }
-.portrait img.ready {
-  opacity: 1;
+.portrait :deep(.picture.loaded) {
+  background: white;
 }
 .ticket strong {
   display: block;

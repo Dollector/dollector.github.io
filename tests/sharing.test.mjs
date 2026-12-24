@@ -100,10 +100,10 @@ test('personal forecasts and legacy links reproduce the same ordered choices', (
   }
 })
 
-test('box codes keep selected lines, order, guarantees and subsequent draws', () => {
+test('box codes keep selected lines, order and guarantees at the maximum game length', (t) => {
   assert.deepEqual(new Set(cases[0].pool), new Set(archiveIds))
   const game = newCases([], 3, 0xffffffff)
-  assert.equal(game.version, 3)
+  assert.equal(game.version, 5)
   let current = game
   for (let i = 0; i < MAX_OPENINGS; i++) {
     const box = (i + 3) % cases.length
@@ -117,7 +117,9 @@ test('box codes keep selected lines, order, guarantees and subsequent draws', ()
     if (i === 15) {
       const imported = readChallenge(codeFor(current, true)).game
       assert.deepEqual(imported, current)
+      const fixed = t.mock.method(crypto, 'getRandomValues', (words) => words.fill(0))
       assert.deepEqual(openBox(current, 1), openBox(imported, 1))
+      fixed.mock.restore()
     }
   }
   assert.equal(codeFor(game), codeFor(current))
@@ -132,6 +134,68 @@ test('box codes keep selected lines, order, guarantees and subsequent draws', ()
   assert.ok(compatible(filtered, copy))
   assert.ok(!compatible(filtered, game))
 })
+
+test('new openings always use fresh draws after import, continuation and restart', (t) => {
+  let word = 0
+  const random = t.mock.method(crypto, 'getRandomValues', (words) => words.fill(word))
+  const game = newCases([], 0, 17)
+  const modern = codeFor(openBox(game, 0), true)
+  assert.match(modern, /^DL-X-/)
+  assert.equal(random.mock.callCount(), 2)
+  for (const code of [codeFor(game), modern, 'DL-B-62222-3DE27-G2CST-7', 'DL-B-62222-3CW22-N4MJJ-C6']) {
+    const calls = random.mock.callCount()
+    const source = readChallenge(code).game
+    const start = restart(source)
+    assert.equal(start.legacy, undefined)
+    assert.equal(random.mock.callCount(), calls)
+    for (const before of [source, start]) {
+      const original = structuredClone(before)
+      const previous = random.mock.callCount()
+      word = 0
+      const first = openBox(before, 0)
+      assert.equal(random.mock.callCount(), previous + 2)
+      word = 0xe0000000
+      const second = openBox(before, 0)
+      assert.equal(random.mock.callCount(), previous + 4)
+      assert.notDeepEqual(first.history.at(-1), second.history.at(-1))
+      assert.deepEqual(before, original)
+      for (const next of [first, second]) {
+        assert.equal(next.legacy, undefined)
+        assert.deepEqual(next.history.slice(0, -1), before.history)
+        assert.equal(codeFor(next), codeFor(source))
+        assert.ok(compatible(next, source))
+        const replay = codeFor(next, true)
+        assert.match(replay, /^DL-X-/)
+        assert.deepEqual(readChallenge(replay).game, next)
+      }
+      assert.equal(random.mock.callCount(), previous + 4)
+    }
+  }
+})
+
+test('replays work without fresh randomness but new openings cannot silently fall back', (t) => {
+  const modern = codeFor(openBox(newCases([], 0, 13), 0), true)
+  const unavailable = new Error('Randomness unavailable')
+  t.mock.method(crypto, 'getRandomValues', () => {
+    throw unavailable
+  })
+  for (const code of [modern, 'DL-B-62222-3CW22-N4MJJ-C6']) {
+    const { game } = readChallenge(code)
+    const previous = structuredClone(game)
+    assert.throws(() => openBox(game, 0), unavailable)
+    assert.deepEqual(game, previous)
+    assert.equal(codeFor(game, true), code)
+  }
+})
+
+function checkLegacyContinuation(game, code, reward) {
+  assert.equal(game.legacy, true)
+  const next = readChallenge(code).game
+  assert.equal(next.legacy, true)
+  assert.deepEqual(next.history, [...game.history, reward])
+  assert.equal(codeFor(next, true), code)
+  assert.ok(compatible(game, next))
+}
 
 test('box codes preserve the original draw order, ratings, restarts and continuations', () => {
   const code = 'DL-B-62222-3DE27-G2CST-7'
@@ -148,12 +212,9 @@ test('box codes preserve the original draw order, ratings, restarts and continua
   const start = restart(game)
   assert.equal(start.version, 1)
   assert.equal(codeFor(start), 'DL-B-62222-3DE22-88G')
-  assert.deepEqual(openBox(start, 3).history[0], game.history[0])
-  const next = openBox(game, 0)
-  assert.deepEqual(next.history.at(-1), { box: 0, id: 'MH11CAMAOPTEG', tier: 0 })
-  assert.equal(codeFor(next, true), 'DL-B-62222-3DE28-G2C28-BG')
-  assert.ok(compatible(game, next))
-  const current = newCases(game.series, game.first, game.seed)
+  assert.deepEqual(readChallenge('DL-B-62222-3DE23-E2CQ').game.history[0], game.history[0])
+  checkLegacyContinuation(game, 'DL-B-62222-3DE28-G2C28-BG', { box: 0, id: 'MH11CAMAOPTEG', tier: 0 })
+  const current = newCases(game.series, game.first, game.seed, 3)
   assert.equal(current.version, 3)
   assert.ok(!compatible(game, current))
   assert.deepEqual(readChallenge(codeFor(current)).game, current)
@@ -163,7 +224,7 @@ test('box codes preserve the original draw order, ratings, restarts and continua
     filtered.history.map(({ id }) => id),
     ['HDW24', 'JHK56', 'HYV97', 'BBC41', 'HDW25'],
   )
-  assert.equal(codeFor(openBox(filtered, 0), true), 'DL-B-62222-29L62-2325A-64256-L')
+  checkLegacyContinuation(filtered, 'DL-B-62222-29L62-2325A-64256-L', { box: 0, id: 'HYV94', tier: 1 })
 })
 
 test('V2 box codes preserve the previous grades, filtered draws and continuations', () => {
@@ -179,8 +240,8 @@ test('V2 box codes preserve the previous grades, filtered draws and continuation
   ])
   assert.equal(codeFor(game, true), code)
   assert.equal(codeFor(restart(game)), 'DL-B-62222-3CW22-284K')
-  assert.deepEqual(openBox(game, 0).history.at(-1), { box: 0, id: 'MHG3GP6PTS', tier: 0 })
-  const current = newCases(game.series, game.first, game.seed)
+  checkLegacyContinuation(game, 'DL-B-62222-3CW22-S4MJ2-R9M', { box: 0, id: 'MHG3GP6PTS', tier: 0 })
+  const current = newCases(game.series, game.first, game.seed, 3)
   assert.equal(codeFor(current), 'DL-B-62222-3CS22-2KQP')
   assert.ok(!compatible(game, current))
   const filteredCode = 'DL-B-65PRM-APWBJ-32NBL-CCW52-9JCG2-22222-282G'
@@ -205,7 +266,11 @@ test('V2 box codes preserve the previous grades, filtered draws and continuation
       'HXH80',
     ],
   )
-  assert.deepEqual(openBox(filtered, 0).history.at(-1), { box: 0, id: 'HXH81', tier: 0 })
+  checkLegacyContinuation(filtered, 'DL-B-65PRM-APWBJ-32NBL-CCW52-A2CG2-22222-26TG', {
+    box: 0,
+    id: 'HXH81',
+    tier: 0,
+  })
   assert.equal(codeFor(filtered, true), filteredCode)
 })
 

@@ -1,4 +1,4 @@
-import { baseFilter, filterDeck, gamePool, type Filter } from './deck.ts'
+import { brandNames, baseFilter, filterDeck, gamePool, type Filter } from './deck.ts'
 import {
   batchSize,
   collectionRounds,
@@ -11,7 +11,9 @@ import {
   type Mode,
 } from './engine.ts'
 import { predictionCodesV1 } from './predictionCodes.ts'
+import { secureRandom } from './random.ts'
 
+import { itemNumber, itemId, numberWidth, maxEditions } from '../reference/collections.ts'
 export type Recording = {
   mode: 'recording'
   code: string
@@ -20,7 +22,8 @@ export type Recording = {
   total: number
 }
 
-export const MAX_CODE_LENGTH = 8192
+export const MAX_CODE_LENGTH = 410000
+export const MAX_TRANSFER_LENGTH = MAX_CODE_LENGTH + 10000
 const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
 const modes: Mode[] = ['build', 'cup']
 const groups: Filter['grouping'][] = ['random', 'series', 'muse']
@@ -180,7 +183,7 @@ function same(ids: string[], other: string[]) {
   return ids.length === other.length && ids.every((id, i) => id === other[i])
 }
 
-function seededGame(mode: Mode, filter: Filter, seed: number, source: typeof v1) {
+function dealGame(mode: Mode, filter: Filter, source: typeof v1, seed?: number): Game {
   const { size, grouping } = filter
   if (!Number.isInteger(size) || size < 0 || size === 1 || size > source.length) invalid()
   if (!modes.includes(mode) || !groups.includes(grouping)) invalid()
@@ -191,25 +194,31 @@ function seededGame(mode: Mode, filter: Filter, seed: number, source: typeof v1)
     grouping,
     series: ordered(filter.series, series),
     muses: ordered(filter.muses, muses),
+    ...(filter.photosOnly && source !== v1 ? { photosOnly: true } : {}),
+    ...(filter.franchises?.length ? { franchises: ordered(filter.franchises, brandNames) } : {}),
   }
-  const pool = gamePool(settings, seededRandom(seed), source)
-  const game = { ...start(mode, pool), seed }
-  return source === v1 ? { ...game, filter: settings } : game
+  const random = seed === undefined ? secureRandom : seededRandom(seed)
+  const game = start(mode, gamePool(settings, random, source))
+  if (seed === undefined) return game
+  return source === v1 ? { ...game, seed, filter: settings } : { ...game, seed }
 }
 
-export function createGame(
-  mode: Mode,
-  filter: Filter,
-  seed = Math.floor(Math.random() * 0x100000000),
-): Game {
-  return seededGame(mode, filter, seed, latest)
+export function createGame(mode: Mode, filter: Filter, seed?: number): Game {
+  const legacy =
+    seed !== undefined &&
+    !filter.franchises?.length &&
+    (filter.series.length > 0 || filter.muses.length > 0) &&
+    filter.size <= v1.length &&
+    filter.series.every((line) => seriesV1.includes(line)) &&
+    filter.muses.every((muse) => musesV1.includes(muse))
+  return dealGame(mode, filter, legacy ? v1 : latest, seed)
 }
 
 export function restartGame(game: Game): Game {
   const { mode, pool, seed, filter } = game
   if (filter !== undefined) {
     if (seed === undefined) invalid()
-    const restored = seededGame(mode, filter, seed, v1)
+    const restored = dealGame(mode, filter, v1, seed)
     if (!same(pool, restored.pool)) invalid()
     return restored
   }
@@ -223,26 +232,32 @@ const skuAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-'
 const maxPool = 2048
 
 function writePool(out: BitWriter, game: Game) {
-  if (game.pool.length > maxPool) invalid()
+  if (game.pool.length > maxEditions) invalid()
   out.put(Number(game.seed !== undefined), 1)
   if (game.seed !== undefined) out.put(game.seed, 32)
-  out.put(game.pool.length, 12)
-  for (const id of game.pool) {
-    const ordinal = index.get(id)
-    if (ordinal !== undefined) {
-      out.put(ordinal, 10)
-      continue
-    }
-    if (!cards.has(id) || id.length < 2 || id.length > 18) invalid()
-    out.put(1023, 10)
-    out.put(id.length, 5)
-    for (const char of id) out.put(skuAlphabet.indexOf(char), 6)
+  if (game.pool.some((id) => !index.has(id)) || game.pool.length > maxPool) {
+    out.put(0, 12)
+    out.put(game.pool.length, 16)
+    for (const id of game.pool) out.put(itemNumber(id), numberWidth)
+    return true
   }
+  out.put(game.pool.length, 12)
+  for (const id of game.pool) out.put(index.get(id)!, 10)
+  return false
 }
 
 function readPool(bits: BitReader) {
   const seed = bits.take(1) ? bits.take(32) : undefined
   const size = bits.take(12)
+  if (size === 0) {
+    const count = bits.take(16)
+    if (count < 2 || count > cards.size) invalid()
+    return {
+      seed,
+      pool: Array.from({ length: count }, () => itemId(bits.take(numberWidth))),
+      extended: true,
+    }
+  }
   if (size < 2 || size > maxPool) invalid()
   const pool = Array.from({ length: size }, () => {
     const ordinal = bits.take(10)
@@ -254,7 +269,7 @@ function readPool(bits: BitReader) {
     if (!cards.has(id) || index.has(id)) invalid()
     return id
   })
-  return { pool, seed }
+  return { pool, seed, extended: false }
 }
 
 function permutations(size: number, take: number) {
@@ -333,6 +348,7 @@ export function gameCode(game: Game, replay = false): string {
   return encodeCode(replay ? 'DL-R-' : 'DL-', (out) => {
     out.put(modes.indexOf(initial.mode), 2)
     out.put(Number(!initial.filter), 1)
+    let extended = false
     if (initial.filter) {
       const { size, grouping, series, muses } = initial.filter
       out.put(initial.seed!, 32)
@@ -340,11 +356,11 @@ export function gameCode(game: Game, replay = false): string {
       out.put(groups.indexOf(grouping), 2)
       writeSeries(out, series)
       writeSelection(out, muses, musesV1)
-    } else writePool(out, initial)
+    } else extended = writePool(out, initial)
     if (!replay) return
     const count = game.history.length
     if (count > initial.total || game.step !== count + 1) invalid()
-    out.put(count, 13)
+    out.put(count, extended ? 16 : 13)
     replayRounds(initial, count, (match, i) => {
       const { ids, picks } = game.history[i]!
       if (!same(match.ids, ids)) invalid()
@@ -362,8 +378,11 @@ export function readGame(code: string): Game | Recording {
     const mode = modes[modeIndex]
     if (!mode && (modeIndex !== 2 || !replay)) invalid()
     let game: Game
+    let extended = false
     if (bits.take(1)) {
-      const { pool, seed } = readPool(bits)
+      const { pool, seed, extended: wide } = readPool(bits)
+      extended = wide
+      if (wide && !mode) invalid()
       if (!mode) return readRecording(bits, code, pool, seed)
       game = start(mode, pool)
       if (seed !== undefined) game.seed = seed
@@ -378,10 +397,10 @@ export function readGame(code: string): Game | Recording {
         const pool = gamePool({ size: 0, grouping, series, muses }, seededRandom(seed), v1)
         return readRecording(bits, code, pool, seed)
       }
-      game = seededGame(mode, { size, grouping, series, muses }, seed, v1)
+      game = dealGame(mode, { size, grouping, series, muses }, v1, seed)
     }
     if (!replay) return game
-    const count = bits.take(13)
+    const count = bits.take(extended ? 16 : 13)
     const played = Math.min(count, game.total)
     if (count > played && mode !== 'build') invalid()
     const result = replayRounds(game, played, (match) => readPicks(bits, match))

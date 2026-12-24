@@ -1,3 +1,5 @@
+import { medal } from '../art/medals.ts'
+import { productIndex } from '../reference/collections.ts'
 import { brandMark } from '../art/brand.ts'
 import type { Game } from './engine.ts'
 import { bracketTree, type BracketMatch } from './bracket.ts'
@@ -62,9 +64,10 @@ function participants(ids: string[], info: (id: string) => Entry) {
     const player: Player = { name, caption, color, group }
     if (
       typeof photo === 'string' &&
-      photo.startsWith(jpeg) &&
-      (photo.length - jpeg.length) % 4 === 0 &&
-      /^[A-Za-z0-9+/]+={0,2}$/.test(photo.slice(jpeg.length))
+      ((productIndex.has(id) && photo === medal(id)) ||
+        (photo.startsWith(jpeg) &&
+          (photo.length - jpeg.length) % 4 === 0 &&
+          /^[A-Za-z0-9+/]+={0,2}$/.test(photo.slice(jpeg.length))))
     ) {
       if (!photos.has(photo)) photos.set(photo, photos.size)
       player.image = photos.get(photo)
