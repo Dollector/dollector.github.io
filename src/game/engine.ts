@@ -58,13 +58,17 @@ export function cupStage(entrants: number, remaining: number) {
   return { label, index: total - round + 1, total }
 }
 
-function match(mode: Mode, size: number, pending: string[], step: number): Match {
+function match(mode: Mode, size: number, pending: string[], step: number, offset = 0): Match {
   if (mode === 'build') {
     const count = batchSize(size, step - 1)
-    return { ids: pending.slice(0, count), take: Math.floor(count / 2), label: 'Сбор коллекции' }
+    return {
+      ids: pending.slice(offset, offset + count),
+      take: Math.floor(count / 2),
+      label: 'Сбор коллекции',
+    }
   }
-  const { label } = cupStage(size, pending.length)
-  return { ids: pending.slice(0, 2), take: 1, label }
+  const { label } = cupStage(size, pending.length - offset)
+  return { ids: pending.slice(offset, offset + 2), take: 1, label }
 }
 
 export function roundCount(mode: Mode, size: number): number {
@@ -133,7 +137,12 @@ export function shuffle<T>(values: T[], random = Math.random) {
   return cards
 }
 
-function playRound(game: Game, picks: string[], history: Game['history']): Game {
+function playRound(
+  game: Game,
+  picks: string[],
+  history: Game['history'],
+  cursor: { offset: number },
+): Game {
   const { current, pool, mode } = game
   if (!current) throw new RangeError('Игра завершена')
   if (mode !== 'build' && mode !== 'cup') throw new RangeError('Неизвестный режим игры')
@@ -145,27 +154,31 @@ function playRound(game: Game, picks: string[], history: Game['history']): Game 
   ) {
     throw new RangeError('Неверный выбор кукол')
   }
-  let pending = game.pending.slice(current.ids.length)
+  let pending = game.pending
+  cursor.offset += current.ids.length
   if (mode === 'cup') {
     pending.push(...chosen)
-    pending = spreadByes(pending, pool.length)
+    const bracket = 2 ** Math.floor(Math.log2(pool.length))
+    if (pending.length - cursor.offset === bracket && bracket !== pool.length) {
+      pending = spreadByes(pending.slice(cursor.offset), pool.length)
+      cursor.offset = 0
+    }
   }
   const finished = game.step === game.total
-  const collect = mode === 'build' || finished
+  if (mode === 'build' || finished) game.collected.push(...chosen)
   history.push({ ids: current.ids.slice(), picks: chosen })
   return {
     ...game,
     step: game.step + 1,
     pending,
-    current: finished ? null : match(mode, pool.length, pending, game.step + 1),
-    winner: mode === 'cup' && finished ? pending[0]! : null,
-    collected: collect ? game.collected.concat(chosen) : game.collected,
+    current: finished ? null : match(mode, pool.length, pending, game.step + 1, cursor.offset),
+    winner: mode === 'cup' && finished ? pending[cursor.offset]! : null,
     history,
   }
 }
 
 export function advance(game: Game, picks: string[]): Game {
-  return playRound(game, picks, game.history.slice())
+  return replayRounds(game, 1, () => picks)
 }
 
 export function replayRounds(
@@ -173,11 +186,16 @@ export function replayRounds(
   count: number,
   choose: (match: Match, index: number) => string[],
 ): Game {
+  if (count === 0) return game
+  if (!game.current) throw new RangeError('Игра завершена')
+  const cursor = { offset: 0 }
   const history = game.history.slice()
+  game = { ...game, pending: game.pending.slice(), collected: game.collected.slice() }
   for (let i = 0; i < count; i++) {
     if (!game.current) throw new RangeError('Игра завершена')
-    game = playRound(game, choose(game.current, i), history)
+    game = playRound(game, choose(game.current, i), history, cursor)
   }
+  game.pending = game.pending.slice(cursor.offset)
   return game
 }
 

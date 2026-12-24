@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Grid2X2,
   Grid3X3,
@@ -46,7 +48,7 @@ const columns = computed(() => {
   if (size.value === 2) return Math.max(1, Math.round(count * 0.7))
   return count
 })
-const batch = computed(() => Math.max(12, columns.value * 4))
+const pageSize = computed(() => columns.value + Math.max(12, columns.value * 4))
 const expanded = ref<Record<string, number>>({})
 const editing = ref<Item>()
 const dragging = ref<Item>()
@@ -60,15 +62,19 @@ const grouped = computed(() => {
 const rows = computed(() => {
   return Array.from(grouped.value, ([rank, items]) => {
     const key = rank ?? 'unranked'
-    const limit = Math.max(columns.value, expanded.value[key] ?? 0)
-    const visible = items.slice(0, limit)
+    const pages = Math.ceil(items.length / pageSize.value)
+    const page = Math.min(pages, expanded.value[key] ?? 0)
+    const start = page ? (page - 1) * pageSize.value : 0
+    const visible = items.slice(start, start + (page ? pageSize.value : columns.value))
     return {
       key,
       rank,
       title: rank ?? 'Без ранга',
       count: items.length,
       visible,
-      more: items.length - visible.length,
+      page,
+      pages,
+      more: Math.min(items.length, pageSize.value) - visible.length,
     }
   })
 })
@@ -84,12 +90,23 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
-async function showMore(key: string, count: number, event: MouseEvent) {
-  const strip = (event.currentTarget as HTMLElement).previousElementSibling
-  expanded.value[key] = count + batch.value
+async function showPage(key: string, page: number, event: Event) {
+  const control = event.currentTarget as HTMLElement
+  const strip = control.closest('.content')?.querySelector('.strip')
+  if (control instanceof HTMLInputElement) {
+    const value = control.valueAsNumber
+    control.value = String(page)
+    if (!Number.isInteger(value) || value < 1 || value > Number(control.max) || value === page) return
+    page = value
+  }
+  const opening = !expanded.value[key]
+  expanded.value[key] = page
   await nextTick()
-  const first = strip?.children[count]
-  if (first instanceof HTMLElement) first.focus({ preventScroll: true })
+  const first = strip?.children[opening ? columns.value : 0]
+  if (first instanceof HTMLElement) {
+    first.focus({ preventScroll: true })
+    first.scrollIntoView({ block: 'nearest' })
+  }
 }
 
 async function collapse(key: string, event: MouseEvent) {
@@ -225,7 +242,7 @@ function drop(rank: Rank | null) {
             <strong>{{ row.title }}</strong>
             <span v-if="row.count">{{ row.count }}</span>
             <button
-              v-if="row.visible.length > columns"
+              v-if="row.page && row.count > columns"
               class="collapse"
               :aria-label="'Свернуть ряд ' + row.title"
               @click="collapse(row.key, $event)"
@@ -259,13 +276,44 @@ function drop(rank: Rank | null) {
             </button>
           </div>
           <button
-            v-if="row.more"
+            v-if="!row.page && row.more"
             class="more"
             :aria-label="'Показать ещё · ' + row.title"
-            @click="showMore(row.key, row.visible.length, $event)"
+            @click="showPage(row.key, 1, $event)"
           >
-            Ещё {{ Math.min(row.more, batch) }} <ChevronDown />
+            Ещё {{ row.more }} <ChevronDown />
           </button>
+          <div v-else-if="row.pages > 1" class="pages">
+            <button
+              type="button"
+              class="more"
+              :disabled="row.page === 1"
+              :aria-label="'Предыдущая страница · ' + row.title"
+              @click="showPage(row.key, row.page - 1, $event)"
+            >
+              <ChevronLeft />
+            </button>
+            <input
+              type="number"
+              inputmode="numeric"
+              min="1"
+              :max="row.pages"
+              :value="row.page"
+              :aria-label="'Страница · ' + row.title"
+              @change="showPage(row.key, row.page, $event)"
+              @keydown.enter.prevent="($event.target as HTMLInputElement).blur()"
+            />
+            <span>из {{ row.pages }}</span>
+            <button
+              type="button"
+              class="more"
+              :disabled="row.page === row.pages"
+              :aria-label="'Следующая страница · ' + row.title"
+              @click="showPage(row.key, row.page + 1, $event)"
+            >
+              <ChevronRight />
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -496,6 +544,29 @@ function drop(rank: Rank | null) {
 }
 .more svg {
   width: 16px;
+}
+.pages {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  margin-bottom: var(--inset);
+}
+.pages .more {
+  margin: 0;
+  padding: 6px;
+  width: 36px;
+}
+.pages input {
+  width: 5em;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--panel);
+  text-align: center;
 }
 .collapse {
   display: grid;

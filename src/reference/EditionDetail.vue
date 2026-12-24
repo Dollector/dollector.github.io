@@ -25,6 +25,7 @@ const slide = ref(0)
 const gallery = computed(() => props.active.photos)
 const current = computed(() => gallery.value[slide.value])
 const rating = computed(() => rarityDetails(props.active.id))
+const tier = computed(() => rating.value.tier)
 const showRating = ref(false)
 const points = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 const factors = computed(() => {
@@ -36,11 +37,24 @@ const factors = computed(() => {
   ].filter((factor) => factor.weight)
 })
 const run = computed(() => runFor(props.active.id))
-const sources = computed(() =>
-  raritySources(props.active.id).filter(
-    ({ url }) => url !== props.active.url && !props.active.sources?.includes(url),
-  ),
-)
+const sources = computed(() => {
+  const links = new Map<string, string>()
+  for (const url of props.active.sources ?? []) {
+    const label = sourceLabel(url)
+    links.set(url, label === 'Mattel' ? 'О линейке' : label)
+  }
+  for (const { url, label } of raritySources(props.active.id)) {
+    if (!links.has(url)) links.set(url, label)
+  }
+  links.delete(props.active.url)
+  if (run.value.source) links.delete(run.value.source)
+  const counts = new Map<string, number>()
+  return Array.from(links, ([url, label]) => {
+    const count = (counts.get(label) ?? 0) + 1
+    counts.set(label, count)
+    return { url, label: count > 1 ? label + ' ' + count : label }
+  })
+})
 const copied = ref<'code' | 'link'>()
 const manual = ref('')
 async function copy(kind: 'code' | 'link') {
@@ -87,10 +101,40 @@ function variants(src: string, widths: number[]) {
 
 function sourceLabel(url: string) {
   const host = new URL(url).hostname
+  if (host.endsWith('toysisters.com')) return 'Toy Sisters'
+  if (host.endsWith('strawberryreef.com')) return 'Strawberry Reef'
+  if (host.endsWith('littlestpetshop.com')) return 'Littlest Pet Shop'
+  if (host.endsWith('dollect.net')) return 'Dollect'
+  if (host.endsWith('lookinbratz.com')) return 'Lookin’ Bratz'
+  if (host.endsWith('jgroove.jp') || host.endsWith('jpgroove.com')) return 'Groove'
+  if (host.endsWith('blythopia.com')) return 'Blythopia'
+  if (host.endsWith('integritydolls.info')) return 'Integrity Dolls'
+  if (host.endsWith('pullipsandjunk.com')) return 'Pullips and Junk'
+  if (host.endsWith('mlpmerch.com')) return 'MLP Merch'
+  if (host.endsWith('lpsmerch.com')) return 'LPS Merch'
+  if (host.endsWith('lol-dolls.com')) return 'LOL Dolls'
+  if (host.endsWith('thetoypool.com')) return 'The Toy Pool'
+  if (host.endsWith('kidslolsurprise.com') || host.endsWith('mgae.com')) return 'MGA'
+  if (host.endsWith('dollshobby.club')) return 'DollsHobby'
+  if (host === 'www.rakuten.ne.jp' && url.includes('/tokyoalice/')) return 'Tokyo Alice'
+  if (host === 'genki-heiwado.com') return 'Genki Heiwado'
+  if (host === 'dollspana.com') return 'Dolls Pana'
+  if (host === 'thedollexchange.com') return 'The Doll Exchange'
+  if (host.endsWith('jnltradinginc.com')) return 'JNL Trading'
+  if (host === 'toywiz.com') return 'ToyWiz'
+  if (host === 'www.netoff.co.jp') return 'NetOff'
+  if (host.endsWith('youloveit.com')) return 'YouLoveIt'
+  if (host.endsWith('thetoyinsider.com')) return 'The Toy Insider'
+  if (host.endsWith('winxclub.com')) return 'Winx Club'
+  if (host.includes('.ebay.')) return 'eBay'
+  if (host === 'checkmystuff.com') return 'Сравнимые продажи'
+  if (host === 'lpsqueen.com') return 'Предложение LPS Queen'
+  if (host === 'shopkins.fandom.com') return 'Shopkins Wiki'
+  if (host.endsWith('eahmerch.com')) return 'EAH Merch'
   if (host === 'mh-merch.com') return 'Данные MH Merch'
   if (host === 'mhcollector.com') return 'MHcollector'
   if (host === 'www.actionfigureinsider.com') return 'Action Figure Insider'
-  if (host === 'www.walmart.com') return 'Фото выпуска'
+  if (host === 'www.walmart.com') return 'Walmart'
   if (host === 'service.mattel.com') return 'Характеристики Mattel'
   return host.endsWith('.mattel.com') ? 'Mattel' : host.replace(/^www\./, '')
 }
@@ -98,8 +142,13 @@ function sourceLabel(url: string) {
 
 <template>
   <Modal :title="active.name + ', ' + active.line" fullscreen @keydown="keydown" @close="emit('close')">
-    <article class="edition">
-      <section class="gallery" :class="{ single: gallery.length === 1 }" aria-label="Фотографии выпуска">
+    <article class="edition" :class="{ 'text-only': !current }">
+      <section
+        v-if="current"
+        class="gallery"
+        :class="{ single: gallery.length === 1 }"
+        aria-label="Фотографии выпуска"
+      >
         <div
           class="photo"
           @touchstart.passive="touch = $event.touches.length === 1 ? $event.touches[0] : undefined"
@@ -116,6 +165,7 @@ function sourceLabel(url: string) {
             sizes="(max-width: 739px) 100vw, (max-aspect-ratio: 6/5) 100vw, 56vw"
           />
           <a
+            v-if="active.url"
             class="circle full-size"
             :href="current"
             target="_blank"
@@ -147,11 +197,24 @@ function sourceLabel(url: string) {
         </div>
       </section>
       <div class="entry">
-        <p class="eyebrow">{{ active.line }}</p>
+        <p class="eyebrow">
+          {{
+            active.franchise && !active.line.startsWith(active.franchise)
+              ? active.franchise + ' · '
+              : ''
+          }}{{ active.line }}
+        </p>
         <h2>{{ active.name }}</h2>
         <p class="metadata">
-          {{ [active.year, ...(active.reissues ?? [])].join(', ') }} · {{ active.generation }}
-          <template v-if="!active.reference"> · {{ active.id }}</template>
+          {{
+            [
+              [active.year, ...(active.reissues ?? [])].filter(Boolean).join(', '),
+              active.generation !== active.franchise ? active.generation : '',
+              active.reference ? '' : active.id,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          }}
           <template v-if="active.variant"> · {{ active.variant }}</template>
           <template v-if="active.set && !active.variant?.toLowerCase().includes('набор')">
             · Набор</template
@@ -164,10 +227,10 @@ function sourceLabel(url: string) {
               <button
                 class="tier"
                 :aria-expanded="showRating"
-                :aria-label="tiers[rating.tier] + ' · Расчёт редкости'"
+                :aria-label="tiers[tier] + ' · Расчёт редкости'"
                 @click="showRating = !showRating"
               >
-                <i :style="{ backgroundColor: tierColors[rating.tier] }" />{{ tiers[rating.tier] }}
+                <i :style="{ backgroundColor: tierColors[tier] }" />{{ tiers[tier] }}
                 <ChevronDown />
               </button>
             </dd>
@@ -177,7 +240,7 @@ function sourceLabel(url: string) {
             <dd>
               {{ run.label }}
               <a v-if="run.source" :href="run.source" target="_blank" rel="noopener noreferrer">
-                {{ run.note }} <ArrowUpRight />
+                {{ run.note === 'Источник' ? sourceLabel(run.source) : run.note }} <ArrowUpRight />
               </a>
               <span v-else class="estimate">{{ run.note }}</span>
             </dd>
@@ -193,7 +256,8 @@ function sourceLabel(url: string) {
             <dd>{{ points.format(rating.score) }} из 100</dd>
           </div>
         </dl>
-        <p>{{ active.description }}</p>
+        <p v-if="showRating && active.evidence" class="metadata">{{ active.evidence }}</p>
+        <p v-if="!active.franchise">{{ active.description }}</p>
         <template v-if="active.history">
           <h3>История выпуска</h3>
           <p>{{ active.history }}</p>
@@ -224,27 +288,24 @@ function sourceLabel(url: string) {
           :value="manual"
           @click="($event.target as HTMLInputElement).select()"
         />
-        <div class="links">
-          <a :href="active.url" target="_blank" rel="noopener noreferrer"
+        <div v-if="active.url" class="links">
+          <a
+            v-if="active.url !== run.source"
+            :href="active.url"
+            target="_blank"
+            rel="noopener noreferrer"
             >{{ sourceLabel(active.url) }} <ArrowUpRight
           /></a>
           <a
-            v-if="active.reference"
+            v-if="
+              active.reference ||
+              /(?:mlpmerch|lpsmerch|lol-dolls|eahmerch|thetoypool)\.com\//.test(active.url)
+            "
             href="https://creativecommons.org/licenses/by-nc/4.0/"
             target="_blank"
             rel="noopener noreferrer"
             >CC BY-NC 4.0 <ArrowUpRight
           /></a>
-          <a
-            v-for="source in active.sources"
-            :key="source"
-            :href="source"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {{ sourceLabel(source) === 'Mattel' ? 'О линейке' : sourceLabel(source) }}
-            <ArrowUpRight />
-          </a>
           <a
             v-for="source in sources"
             :key="source.url"
@@ -379,6 +440,14 @@ function sourceLabel(url: string) {
   min-height: 100%;
   align-items: center;
   grid-template-columns: minmax(0, 1.36fr) minmax(0, 1fr);
+}
+.edition.text-only {
+  display: grid;
+  grid-template-columns: minmax(0, 48rem);
+  justify-content: center;
+}
+.text-only .entry {
+  padding-top: max(72px, 6dvh);
 }
 .gallery {
   min-width: 0;

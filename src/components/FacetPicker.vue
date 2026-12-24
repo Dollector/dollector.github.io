@@ -1,12 +1,22 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ChevronDown, Search, X } from '@lucide/vue'
 import { aliases, fold, words } from '../reference/search'
 
-const props = defineProps<{ title: string; placeholder: string; options: string[] }>()
+const props = defineProps<{
+  title: string
+  placeholder: string
+  options: string[]
+  emptyLabel?: string
+}>()
 const selected = defineModel<string[]>({ required: true })
 const expanded = defineModel<boolean>('expanded', { default: false })
 const query = ref('')
+const limit = ref(80)
+const chosen = computed(() => new Set(selected.value))
+const shownLimit = ref(80)
+watch(expanded, () => (shownLimit.value = 80))
+watch([query, expanded], () => (limit.value = 80))
 const matches = computed(() => {
   if (!query.value.trim()) return props.options
   const terms = words(query.value)
@@ -15,9 +25,11 @@ const matches = computed(() => {
     return terms.every((term) => text.includes(term))
   })
 })
-const removable = computed(() =>
-  expanded.value ? selected.value.filter((tag) => !matches.value.includes(tag)) : selected.value,
-)
+const removable = computed(() => {
+  if (!expanded.value) return selected.value
+  const matching = new Set(matches.value.slice(0, limit.value))
+  return selected.value.filter((tag) => !matching.has(tag))
+})
 
 function toggle(tag: string) {
   selected.value = selected.value.includes(tag)
@@ -34,7 +46,7 @@ function expand() {
   <section class="facet">
     <button class="facet-toggle" :aria-expanded="expanded" @click="expand">
       {{ title }}
-      <span>{{ selected.length || 'Все' }}</span>
+      <span>{{ selected.length || emptyLabel || 'Все' }}</span>
       <ChevronDown />
     </button>
     <div v-if="expanded">
@@ -44,12 +56,15 @@ function expand() {
       </label>
       <div class="chips" :key="query">
         <button
-          v-for="tag in matches"
+          v-for="tag in matches.slice(0, limit)"
           :key="tag"
-          :aria-pressed="selected.includes(tag)"
+          :aria-pressed="chosen.has(tag)"
           @click="toggle(tag)"
         >
           {{ tag }}
+        </button>
+        <button v-if="matches.length > limit" type="button" class="link" @click="limit += 80">
+          Показать ещё
         </button>
         <p v-if="!matches.length" class="hint" role="status">Нет совпадений</p>
       </div>
@@ -57,12 +72,15 @@ function expand() {
     <div v-if="removable.length || selected.length > 1" class="chips selected">
       <button v-if="selected.length > 1" @click="selected = []">Снять все</button>
       <button
-        v-for="tag in removable"
+        v-for="tag in removable.slice(0, shownLimit)"
         :key="tag"
-        :aria-label="'Убрать фильтр ' + tag"
+        :aria-label="'Убрать ' + tag"
         @click="toggle(tag)"
       >
         {{ tag }} <X />
+      </button>
+      <button v-if="removable.length > shownLimit" type="button" class="link" @click="shownLimit += 80">
+        Показать ещё
       </button>
     </div>
   </section>

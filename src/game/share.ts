@@ -1,8 +1,9 @@
 import type { Game } from './engine.ts'
 import { collectionRounds } from './engine.ts'
-import { archiveIds, modes } from './deck.ts'
+import { cards, modes } from './deck.ts'
 import {
   MAX_CODE_LENGTH,
+  MAX_TRANSFER_LENGTH,
   decodeCode,
   encodeCode,
   gameCode,
@@ -59,7 +60,7 @@ export function isList(game: Save): game is DollList {
   return game.mode === 'wishlist' || game.mode === 'tier'
 }
 
-function sharedInput(input: string) {
+export function sharedInput(input: string) {
   const text = input.trim()
   if (text.startsWith('#') || !/[/?]/.test(text)) return text
   let url: URL
@@ -73,6 +74,8 @@ function sharedInput(input: string) {
     return url.hash
   const codes = url.searchParams.getAll('code')
   if (codes.length) return codes.length === 1 ? codes[0]! : ''
+  if (/\/catalog\/?$/i.test(url.pathname) && url.searchParams.has('id'))
+    return 'DL-C-' + url.searchParams.get('id')
   const edition = url.pathname.match(/\/catalog\/([^/]+)\/?$/i)
   return edition ? 'DL-C-' + edition[1] : url.hash
 }
@@ -82,7 +85,7 @@ export function editionId(input: string) {
     .replace(/^#(?:code=)?/, '')
     .replace(/^DL-C-/i, '')
     .toUpperCase()
-  return archiveIds.includes(id) ? id : undefined
+  return Object.hasOwn(cards, id) ? id : undefined
 }
 
 export function title(game: Save) {
@@ -95,7 +98,7 @@ export function title(game: Save) {
 export function restart(game: Party) {
   if (game.mode === 'recording') throw new RangeError('Запись доступна только для просмотра')
   return game.mode === 'cases'
-    ? newCases(game.series, game.first, game.seed, game.version)
+    ? newCases(game.series, game.first, game.seed, game.version, game.franchises, game.photosOnly)
     : restartGame(game)
 }
 
@@ -160,7 +163,7 @@ export function compatible(a: Party, b: Party) {
 
 function readParty(text: string): Challenge {
   if (text.length > MAX_CODE_LENGTH + 2) throw new RangeError()
-  if (text.startsWith('DL-B-')) return { game: readCases(text), prediction: false }
+  if (/^DL-[BX]-/i.test(text)) return { game: readCases(text), prediction: false }
   const prediction = text.startsWith('DL-P-')
   const game = readGame(prediction ? 'DL-R-' + text.slice(5) : text)
   if (prediction && (game.mode !== 'build' || game.history.length > collectionRounds(game.pool.length)))
@@ -169,7 +172,7 @@ function readParty(text: string): Challenge {
 }
 
 export function readSave(input: string): SharedSave {
-  if (typeof input !== 'string' || input.length > 32000) throw new RangeError()
+  if (typeof input !== 'string' || input.length > MAX_TRANSFER_LENGTH) throw new RangeError()
   let text = sharedInput(input)
   const legacy = /^#together=/i.test(text)
   if (text.startsWith('#')) {

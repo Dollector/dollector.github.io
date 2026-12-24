@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { Opening } from '../game/cases'
 import { tierColors } from '../game/caseReel'
-import { caption, cards, portraitPath, tiers } from '../game/deck'
+import ReferenceImage from '../reference/ReferenceImage.vue'
+import { caption, cards, tiers } from '../game/deck'
 import Spark from './Spark.vue'
 
 const props = defineProps<{ rewards: Opening[] }>()
@@ -21,7 +22,7 @@ const columns = Math.ceil(props.rewards.length / rows)
     >
       <span class="photo">
         <Spark />
-        <img :src="portraitPath(id)" width="192" height="192" alt="" decoding="async" />
+        <ReferenceImage :id portrait priority />
       </span>
       <b><Spark />{{ tiers[tier] }}</b>
       <strong>{{ cards[id]!.name }}</strong>
@@ -76,15 +77,18 @@ const columns = Math.ceil(props.rewards.length / rows)
   width: 28%;
   color: color-mix(in srgb, var(--gem) 36%, white);
 }
-.photo img {
+.photo :deep(.picture) {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
+}
+.photo :deep(.picture.loaded) {
+  background: white;
+}
+.photo :deep(img) {
   transition: transform 0.35s var(--ease);
 }
 @media (hover: hover) {
-  .drop:hover img {
+  .drop:hover :deep(img) {
     transform: scale(1.05);
   }
 }

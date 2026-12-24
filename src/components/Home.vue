@@ -3,29 +3,27 @@ import { nextTick, onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from
 import { ArrowUpRight, ArrowRight, SlidersHorizontal, Heart, Plus, Shuffle } from '@lucide/vue'
 import { drawCoverIds } from '../game/deck'
 import type { Game, Mode } from '../game/engine'
-import type { DollList } from '../game/lists'
 import { countText } from '../reference/search'
 import Spark from './Spark.vue'
 import Art from './Art.vue'
 import ModeCover from './ModeCover.vue'
-defineProps<{ sessions: Partial<Record<Mode, Game>>; counts: Record<DollList['mode'], number> }>()
+defineProps<{ sessions: Partial<Record<Mode, Game>>; tierCount: number }>()
 const emit = defineEmits<{
   play: [mode: Mode]
   setup: [mode: Mode]
   cases: []
-  list: [mode: DollList['mode']]
+  list: []
   quick: []
 }>()
 const hero = useTemplateRef('hero')
 const coverKey = 'dollector:' + import.meta.env.BASE_URL + ':covers'
-const coverCount = 11
+const coverCount = 10
 function layout(ids: (string | undefined)[]) {
   return {
     hero: ids.slice(0, 3),
     cup: ids.slice(3, 5),
     cases: ids.slice(5, 7),
-    wishlist: ids.slice(7, 8),
-    tier: ids.slice(8),
+    tier: ids.slice(7),
   }
 }
 const covers = shallowRef(layout(Array(coverCount)))
@@ -53,13 +51,12 @@ onBeforeUnmount(() => window.removeEventListener('pageshow', restorePage))
 const extras = [
   { title: 'Чемпионат', text: 'Турнир на выбывание', target: 'cup' },
   { title: 'Шкатулки', text: 'Случайные выпуски', target: 'cases' },
-  { title: 'Вишлист', text: 'Список желаний', target: 'wishlist' },
   { title: 'Тир-лист', text: 'От SSS до F', target: 'tier' },
 ] as const
 function open(target: (typeof extras)[number]['target']) {
   if (target === 'cases') emit('cases')
   else if (target === 'cup') emit('play', target)
-  else emit('list', target)
+  else emit('list')
 }
 </script>
 <template>
@@ -103,10 +100,8 @@ function open(target: (typeof extras)[number]['target']) {
           <span v-if="item.target === 'cup' && sessions.cup">
             {{ sessions.cup.current ? 'Продолжить партию' : 'Итоги и сетка' }}
           </span>
-          <span
-            v-else-if="(item.target === 'wishlist' || item.target === 'tier') && counts[item.target]"
-          >
-            {{ countText(counts[item.target]) }}
+          <span v-else-if="item.target === 'tier' && tierCount">
+            {{ countText(tierCount) }}
           </span>
           <span v-else>{{ item.text }}</span>
           <span class="mode-arrow"><ArrowUpRight /></span>

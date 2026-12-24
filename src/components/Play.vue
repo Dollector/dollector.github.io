@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  defineAsyncComponent,
   nextTick,
   useSlots,
   onMounted,
@@ -25,9 +26,9 @@ import {
   Ticket,
 } from '@lucide/vue'
 import { advance, cupStage, type Mode } from '../game/engine'
-import { baseFilter, caption, cards, imagePath, largeImageSet, type Filter } from '../game/deck'
+import { picturedFilter, caption, cards, imagePath, largeImageSet, type Filter } from '../game/deck'
 import { createGame } from '../game/codes'
-import { newCases } from '../game/cases'
+import { picturedCases } from '../game/cases'
 import { newList, type DollList } from '../game/lists'
 import {
   compatible,
@@ -41,7 +42,11 @@ import {
 } from '../game/share'
 import { keep, restore, tabs, type Entry, type Tab } from '../game/tabs'
 import { editionPath, legacyShare, pagePath, pageTitle, sectionOf, type Section } from '../game/routes'
+import { loadArticle } from '../reference/gallery'
+import { hasPhoto } from '../reference/collections'
+import { articles } from '../reference/library'
 import { countText } from '../reference/search'
+import type { Snapshot } from '../profile/code'
 import Top from './Top.vue'
 import Home from './Home.vue'
 import CollectionShelf from './CollectionShelf.vue'
@@ -58,7 +63,16 @@ import BoxReplay from './BoxReplay.vue'
 import ListEditor from './ListEditor.vue'
 import '../styles/play.css'
 
+const ProfilePage = defineAsyncComponent(() => import('./ProfilePage.vue'))
+const props = defineProps<{ initialProfile?: boolean }>()
 const entries = shallowReactive<Partial<Record<Tab, Entry>>>({})
+const visited = shallowRef<Snapshot>()
+const request = shallowRef<{ wishlist: string[]; name?: string } | { save: string }>()
+const legacy = computed(() => {
+  const game = entries.wishlist?.game
+  if (game?.mode === 'wishlist' && game.items.length) return game.items.map(({ id }) => id)
+})
+const wishTab = ref(false)
 const sessions = computed(() =>
   Object.fromEntries((['build', 'cup', 'cases'] as const).map((key) => [key, entries[key]?.game])),
 )
@@ -66,11 +80,14 @@ function listSize(mode: DollList['mode']) {
   const game = entries[mode]?.game
   return game && isList(game) ? game.items.length : 0
 }
-const screen = ref<Tab | 'play'>('play')
+type Screen = Tab | 'play' | 'profile'
+const screen = ref<Screen>(props.initialProfile ? 'profile' : 'play')
 const catalogPage = !!useSlots().catalog
 const inCatalog = computed(() => catalogPage && screen.value === 'play')
 let catalogScroll = 0
-const entry = computed(() => (screen.value === 'play' ? undefined : entries[screen.value]))
+const entry = computed(() =>
+  screen.value === 'play' || screen.value === 'profile' ? undefined : entries[screen.value],
+)
 const party = computed(() => entry.value?.game)
 const current = computed(() => {
   const game = party.value
@@ -116,13 +133,18 @@ function closeDialogs() {
   prediction.value = false
   sending.value = false
 }
-function page(name: Tab | 'play') {
+function page(name: Screen) {
   closeDialogs()
   if (inCatalog.value) {
     if (name === 'play') return
     catalogScroll = window.scrollY
   }
   screen.value = name
+  if (name !== 'profile') {
+    request.value = undefined
+    visited.value = undefined
+    wishTab.value = false
+  }
   picks.value = []
   nextTick(() => window.scrollTo({ top: inCatalog.value ? catalogScroll : 0, behavior: 'instant' }))
 }
@@ -132,11 +154,22 @@ function address(name: Section, replace = false, id?: string) {
     if (replace) history.replaceState(null, '', path)
     else history.pushState(id ? { edition: id } : null, '', path)
   }
-  document.title = id ? cards[id]!.name + ' — ' + pageTitle('catalog') : pageTitle(name)
+  document.title = id ? articles.get(id)!.name + ' — ' + pageTitle('catalog') : pageTitle(name)
 }
-function go(name: Tab | 'play') {
+function go(name: Screen) {
   address(catalogPage && name === 'play' ? 'catalog' : name)
   page(name)
+}
+function viewProfile(snapshot: Snapshot) {
+  visited.value = snapshot
+  wishTab.value = false
+  address('profile', sectionOf(new URL(location.href)) === 'share')
+  page('profile')
+}
+function toProfile(item: NonNullable<typeof request.value>) {
+  request.value = item
+  if (screen.value !== 'profile') visited.value = undefined
+  go('profile')
 }
 function home() {
   go('play')
@@ -144,6 +177,14 @@ function home() {
 function route() {
   const url = new URL(location.href)
   const name = sectionOf(url)
+  if (name === 'profile' || name === 'wishlist') {
+    wishTab.value = name === 'wishlist'
+    visited.value = undefined
+    request.value = undefined
+    address('profile', true)
+    page('profile')
+    return
+  }
   if (name === 'share') {
     if (legacyShare(url)) {
       closeDialogs()
@@ -173,9 +214,9 @@ function route() {
   }
   address(name, true)
   if (!entries[name]) {
-    if (name === 'wishlist' || name === 'tier') remember(name, { game: newList(name) })
-    if (name === 'cases') remember(name, { game: newCases() })
-    if (name === 'guess') remember(name, { game: createGame('build', baseFilter()) })
+    if (name === 'tier') remember(name, { game: newList(name) })
+    if (name === 'cases') remember(name, { game: picturedCases() })
+    if (name === 'guess') remember(name, { game: createGame('build', picturedFilter()) })
   }
   page(name)
   if (!entries[name]) {
@@ -186,25 +227,32 @@ function route() {
 function dismissSetup() {
   config.value = undefined
   input.value = undefined
+  if (screen.value === 'profile') return
   if (!entry.value && (screen.value !== 'play' || sectionOf(new URL(location.href)) === 'share')) {
     address(catalogPage ? 'catalog' : 'play', true)
     page('play')
   }
 }
-function openList(mode: DollList['mode']) {
-  if (!entries[mode]) remember(mode, { game: newList(mode) })
-  go(mode)
+function openList() {
+  if (!entries.tier) remember('tier', { game: newList('tier') })
+  go('tier')
 }
 function remember(tab: Tab, value: Entry) {
   entries[tab] = value
   if (!keep(tab, value)) message('Вкладка не сохраняет прогресс. Скопируй код перед выходом.')
 }
 function update(game: Playable | DollList) {
-  if (screen.value === 'play' || !entry.value) return
+  if (screen.value === 'play' || screen.value === 'profile' || !entry.value) return
   remember(screen.value, { ...entry.value, game })
 }
 function rename(name: string) {
-  if (screen.value === 'play' || !entry.value || name === (entry.value.name ?? '')) return
+  if (
+    screen.value === 'play' ||
+    screen.value === 'profile' ||
+    !entry.value ||
+    name === (entry.value.name ?? '')
+  )
+    return
   remember(screen.value, { ...entry.value, name: name || undefined })
 }
 function startParty(value: Entry & { game: Playable | DollList }, tab: Tab = value.game.mode) {
@@ -256,10 +304,11 @@ function begin(mode: Mode, filter: Filter) {
 function guess(filter: Filter) {
   startParty({ game: createGame('build', filter) }, 'guess')
 }
-function challenge({ game, prediction, name }: SharedSave, resume = false) {
+function challenge({ game, prediction, name }: SharedSave, resume = false, imported = 0) {
+  if (game.mode === 'wishlist') return toProfile({ wishlist: game.items.map(({ id }) => id), name })
   if (isList(game)) return startParty({ game, name })
   if (game.mode === 'recording') return showReplay(game, undefined, name)
-  if (resume) startParty({ game, name })
+  if (resume) startParty({ game, name, imported })
   else
     startParty({
       game: restart(game),
@@ -269,7 +318,7 @@ function challenge({ game, prediction, name }: SharedSave, resume = false) {
       otherName: game.history.length ? name : undefined,
     })
 }
-function showReplay(game: Party, peer?: Party, name?: string, otherName?: string) {
+function showReplay(game: Party, peer?: Party, name?: string, otherName?: string, imported?: number) {
   if (!game.history.length) return
   const source =
     game === party.value ? entry.value : entries[game.mode === 'recording' ? 'replay' : game.mode]
@@ -277,6 +326,7 @@ function showReplay(game: Party, peer?: Party, name?: string, otherName?: string
     game,
     other: peer,
     name: name ?? (source?.game === game ? source.name : undefined),
+    imported: imported ?? (source?.game === game ? source.imported : game.history.length),
     otherName,
   })
   go('replay')
@@ -315,41 +365,66 @@ watch(
     if (!m || open || !g || view === 'replay' || typeof window === 'undefined') return
     if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
     for (const id of g.pending.slice(m.ids.length, m.ids.length * 2)) {
-      const src = imagePath(id)
-      if (preloaded.has(src)) continue
-      preloaded.add(src)
-      const img = new Image()
-      img.fetchPriority = 'low'
-      img.srcset = largeImageSet(id)
-      img.src = src
+      if (!hasPhoto(id) || preloaded.has(id)) continue
+      preloaded.add(id)
+      void loadArticle(id)
+        .then((item) => {
+          const src = imagePath(item)
+          if (!src || disposed) return
+          const img = new Image()
+          img.fetchPriority = 'low'
+          img.onerror = () => preloaded.delete(id)
+          img.srcset = largeImageSet(item) ?? ''
+          img.src = src
+        })
+        .catch(() => preloaded.delete(id))
     }
   },
   { flush: 'post' },
 )
 
-onMounted(() => {
-  for (const tab of tabs) entries[tab] = restore(tab)
-  route()
+let disposed = false
+onMounted(async () => {
+  const previous = location.href
+  const saved = await Promise.all(tabs.map(restore))
+  if (disposed) return
+  tabs.forEach((tab, i) => {
+    entries[tab] ??= saved[i]
+  })
+  if (previous === location.href) route()
   window.addEventListener('popstate', route)
 })
 onBeforeUnmount(() => {
+  disposed = true
   window.removeEventListener('popstate', route)
   clearTimeout(timer)
 })
 </script>
 <template>
-  <Top :page="inCatalog ? 'archive' : 'games'" @code="input = {}" />
+  <Top :page="inCatalog ? 'archive' : screen === 'profile' ? 'profile' : 'games'" @code="input = {}" />
   <slot v-if="inCatalog" name="catalog" :open="showEdition" />
   <main v-else class="wrap play" :class="{ running: round && !replaying }">
+    <ProfilePage
+      v-if="screen === 'profile'"
+      :visited="visited"
+      :request="request"
+      :legacy="legacy"
+      :wish-tab="wishTab"
+      @code="input = {}"
+      @clear="request = undefined"
+      @open="input = { initial: $event }"
+      @detail="detail = $event"
+      @message="message"
+    />
     <Home
-      v-if="!party"
+      v-else-if="!party"
       :sessions="sessions"
-      :counts="{ wishlist: listSize('wishlist'), tier: listSize('tier') }"
+      :tier-count="listSize('tier')"
       @list="openList"
       @play="setup"
       @setup="config = $event"
-      @quick="begin('build', baseFilter())"
-      @cases="entries.cases ? go('cases') : startParty({ game: newCases() })"
+      @quick="begin('build', picturedFilter())"
+      @cases="entries.cases ? go('cases') : startParty({ game: picturedCases() })"
     />
     <template v-else>
       <div class="game-nav row">
@@ -390,6 +465,10 @@ onBeforeUnmount(() => {
           entry.otherName
         }}</bdi>
       </div>
+      <p v-if="entry?.imported && !isList(party)" class="save-heading">
+        {{ party.mode === 'cases' ? 'Открытий из кода' : 'Раундов из кода' }} · {{ entry.imported }} из
+        {{ party.history.length }}
+      </p>
       <ListEditor
         v-if="isList(party)"
         :key="party.mode + listVersion"
@@ -411,6 +490,7 @@ onBeforeUnmount(() => {
         <BoxReplay
           v-if="party.mode === 'cases'"
           :game="party"
+          :imported="entry?.imported"
           :other="other?.mode === 'cases' ? other : undefined"
           @detail="detail = $event"
         />
@@ -425,12 +505,13 @@ onBeforeUnmount(() => {
       <template v-else-if="party.mode === 'cases'">
         <Cases
           :game="party"
+          :imported="entry?.imported"
           :name="entry?.name"
           :key="party.version + '-' + party.seed"
           :challenge="!!other"
           @update="update"
           @detail="detail = $event"
-          @reset="startParty({ game: newCases() })"
+          @reset="startParty({ game: picturedCases() })"
           @replay="showReplay(party)"
         />
         <button v-if="party.history.length" class="secondary case-compare" @click="compare(party)">
@@ -560,14 +641,17 @@ onBeforeUnmount(() => {
     :sessions="sessions"
     @close="dismissSetup"
     @edition="showEdition"
+    @profile="viewProfile"
     @start="challenge"
     @watch="showReplay"
   />
   <SendGame
     v-if="sending && party"
     :game="party"
+    :imported="entry?.imported"
     :name="entry?.name"
     @name="rename"
+    @save="toProfile({ save: $event })"
     :prediction="guessing"
     :results="replaying || !current?.current"
     @close="sending = false"
@@ -614,7 +698,12 @@ onBeforeUnmount(() => {
       </button>
     </div>
   </Modal>
-  <Detail v-if="detail" :id="detail" @close="closeEdition" />
+  <Detail
+    v-if="detail"
+    :id="detail"
+    :reference="inCatalog || screen === 'profile' || screen === 'play'"
+    @close="closeEdition"
+  />
   <div v-if="toast" class="toast" role="status">{{ toast }}</div>
 </template>
 

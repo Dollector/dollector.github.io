@@ -1,56 +1,18 @@
 <script setup lang="ts">
-import { useId } from 'vue'
 import Art from './Art.vue'
 import Jewel from './Jewel.vue'
 import Spark from './Spark.vue'
 import Trophy from './Trophy.vue'
 
 defineProps<{
-  kind: 'cup' | 'cases' | 'wishlist' | 'tier'
+  kind: 'cup' | 'cases' | 'tier'
   photos: readonly (string | undefined)[]
 }>()
-const enamel = 'enamel-' + useId()
 </script>
 
 <template>
   <span class="mode-cover" :class="'cover-' + kind" aria-hidden="true">
     <span v-if="kind === 'cases'" class="lining"></span>
-    <svg v-else-if="kind === 'wishlist'" class="notebook" viewBox="0 0 160 166">
-      <rect x="3" y="12" width="154" height="152" rx="14" fill="#8851b2" />
-      <rect
-        x="5"
-        y="10"
-        width="150"
-        height="148"
-        rx="12"
-        fill="#dabafd"
-        stroke="#ae78d6"
-        stroke-width="2"
-      />
-      <rect x="12" y="17" width="134" height="136" rx="8" fill="#f3deee" stroke="#bc92bf" />
-      <rect x="10" y="14" width="136" height="134" rx="8" fill="#fffdf7" />
-      <g v-for="i in 5" :key="i" :transform="'translate(' + (i * 24 - 1) + ' 0)'">
-        <circle cy="25" r="5" fill="#885179" />
-        <path
-          d="M0 25V10Q0 3 6 3T12 10"
-          stroke="#a8642d"
-          stroke-width="6"
-          stroke-linecap="round"
-          fill="none"
-        />
-        <path
-          d="M0 24V10Q0 3 6 3T12 10"
-          stroke="#ffd878"
-          stroke-width="4"
-          stroke-linecap="round"
-          fill="none"
-        />
-      </g>
-      <g v-for="i in 3" :key="i" :transform="'translate(36 ' + (i * 32 + 22) + ')'">
-        <path d="M0 12C-26-4-10-19 0-8 10-19 26-4 0 12" fill="#ee6599" />
-        <path d="M25 0H82" stroke="#cfb7df" stroke-width="6" stroke-linecap="round" />
-      </g>
-    </svg>
     <span v-else-if="kind === 'tier'" class="ranking">
       <span class="rank-line" v-for="(rank, i) in ['SSS', 'SS', 'S']" :key="rank">
         <b>{{ rank }}</b>
@@ -65,31 +27,6 @@ const enamel = 'enamel-' + useId()
 
     <Trophy v-if="kind === 'cup'" class="prize" />
     <Jewel v-else-if="kind === 'cases'" class="chest" open />
-    <svg v-else-if="kind === 'wishlist'" class="pin" viewBox="0 0 100 96">
-      <defs>
-        <linearGradient :id="enamel" x2=".28" y2="1">
-          <stop stop-color="#ffacc9" />
-          <stop offset=".54" stop-color="#ef367e" />
-          <stop offset="1" stop-color="#ac1051" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M50 92C-39 34 21-22 50 18 79-22 139 34 50 92Z"
-        fill="#ffcf7e"
-        stroke="#b86037"
-        stroke-width="3"
-      />
-      <path
-        d="M50 84C-24 34 23-10 50 28 77-10 124 34 50 84Z"
-        :fill="'url(#' + enamel + ')'"
-        stroke="#fff4b5"
-        stroke-width="4"
-      />
-      <path
-        d="M17 37Q16 14 37 19Q22 21 17 37M66 19Q70 36 83 36Q70 36 66 53Q64 36 51 36Q64 36 66 19"
-        fill="white"
-      />
-    </svg>
     <svg v-else class="cursor" viewBox="0 0 46 54">
       <path
         d="M4 3L42 26 26 29 36 46 26 51 16 34 6 46Z"
@@ -146,9 +83,7 @@ const enamel = 'enamel-' + useId()
 }
 .prize,
 .chest,
-.pin,
-.cursor,
-.notebook {
+.cursor {
   filter: drop-shadow(0 1.5cqi 1.3cqi var(--cast));
 }
 .prize {
@@ -178,25 +113,12 @@ const enamel = 'enamel-' + useId()
   inset: 0;
   width: 100%;
 }
-.notebook {
-  width: 53%;
-  top: 3%;
-  left: 6%;
-  transform: rotate(-9deg);
-}
-.cover-wishlist .mode-photo,
 .cover-tier .mode-photo {
   --angle: 9deg;
   width: 42%;
   top: 5%;
   right: 6%;
   left: auto;
-}
-.pin {
-  width: 25%;
-  bottom: 1%;
-  left: 38%;
-  transform: rotate(-13deg);
 }
 .ranking {
   inset: 7% 29% 7% 4%;
@@ -294,9 +216,6 @@ const enamel = 'enamel-' + useId()
   }
   .mode-link:hover .cover-cases .mode-photo {
     transform: translateY(-6%) rotate(calc(var(--angle) * 1.35));
-  }
-  .mode-link:hover .pin {
-    transform: rotate(0) scale(1.1);
   }
   .mode-link:hover .cover-tier .mode-photo {
     transform: translate(-10%, 2%) rotate(2deg);

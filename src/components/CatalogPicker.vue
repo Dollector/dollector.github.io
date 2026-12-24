@@ -2,19 +2,23 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Check, Eye, Shuffle } from '@lucide/vue'
 import { shuffle } from '../game/engine'
+import { secureRandom } from '../game/random'
 import CatalogFilters from '../reference/CatalogFilters.vue'
 import { useCatalog } from '../reference/catalog'
-import { editions, photoSize, type Article } from '../reference/library'
+import { hasPhoto } from '../reference/collections'
+import { cards } from '../game/deck'
+import ReferenceImage from '../reference/ReferenceImage.vue'
+import { editions, type Article } from '../reference/library'
 import Modal from './Modal.vue'
-import Picture from './Picture.vue'
 
 const props = defineProps<{ selected: string[]; title: string; allowRandom?: boolean }>()
 const emit = defineEmits<{ close: []; apply: [ids: string[]]; detail: [id: string] }>()
-const catalog = useCatalog()
+const catalog = useCatalog(true)
 const { shown, pending, editFilters, applyFilters, reset } = catalog
+const display = (item: Article) => (props.allowRandom ? cards[item.id]! : item)
 const chosen = reactive(new Set(props.selected))
 const matched = computed(() => shown.value.filter(({ id }) => chosen.has(id)).length)
-const remaining = computed(() => pending.value.filter(({ id }) => !chosen.has(id)))
+const remaining = computed(() => pending.value.filter(({ id }) => hasPhoto(id) && !chosen.has(id)))
 const available = computed(() => remaining.value.length)
 const custom = ref<string>()
 const amount = computed({
@@ -50,7 +54,7 @@ function openRandom() {
 
 function selectRandom() {
   if (!valid.value) return
-  for (const { id } of shuffle(remaining.value).slice(0, count.value)) chosen.add(id)
+  for (const { id } of shuffle(remaining.value, secureRandom).slice(0, count.value)) chosen.add(id)
   applyFilters()
 }
 
@@ -61,7 +65,8 @@ function apply() {
 }
 
 function describe(item: Article) {
-  return [item.line, [item.year, ...(item.reissues ?? [])].join(', '), item.variant]
+  const view = display(item)
+  return [view.line, [view.year, ...(view.reissues ?? [])].filter(Boolean).join(', '), view.variant]
     .filter(Boolean)
     .join(' · ')
 }
@@ -137,7 +142,7 @@ onBeforeUnmount(() => observer?.disconnect())
           </div>
           <template #random>
             <label class="random-size">
-              Кукол
+              Кукол с фото
               <input
                 id="random-count"
                 v-model.trim="amount"
@@ -171,6 +176,7 @@ onBeforeUnmount(() => observer?.disconnect())
           <li
             v-for="(item, index) in visible"
             :key="item.id"
+            :class="{ 'text-only': !hasPhoto(item.id) }"
             v-memo="[index, chosen.has(item.id), focus === index, shown.length]"
             :aria-posinset="index + 1"
             :aria-setsize="shown.length"
@@ -183,22 +189,17 @@ onBeforeUnmount(() => observer?.disconnect())
               :tabindex="focus === index ? 0 : -1"
               @click="toggle(item.id)"
             >
-              <span class="portrait">
-                <Picture
-                  :src="photoSize(item.photos[0], 480)"
-                  :fallback="item.photos[0]"
-                  :priority="index < 6"
-                  alt=""
-                />
+              <span v-if="hasPhoto(item.id)" class="portrait" aria-hidden="true">
+                <ReferenceImage :id="item.id" :priority="index < 6" />
               </span>
               <span class="mark" aria-hidden="true"><Check v-if="chosen.has(item.id)" /></span>
-              <strong>{{ item.name }}</strong>
+              <strong>{{ display(item).name }}</strong>
               <small>{{ describe(item) }}</small>
             </button>
             <button
               class="circle inspect-card"
               aria-haspopup="dialog"
-              :aria-label="'Подробнее о выпуске ' + item.name + ', ' + describe(item)"
+              :aria-label="'Подробнее о выпуске ' + display(item).name + ', ' + describe(item)"
               :tabindex="focus === index ? 0 : -1"
               @click="emit('detail', item.id)"
             >
@@ -307,6 +308,16 @@ ul {
 li {
   position: relative;
   min-width: 0;
+}
+.text-only {
+  align-self: start;
+}
+.text-only .choose-card {
+  display: flex;
+  padding-block: 42px 14px;
+}
+.text-only .mark {
+  left: 10px;
 }
 .choose-card {
   display: flex;

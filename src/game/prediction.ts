@@ -1,5 +1,5 @@
-import { archiveIds } from './deck.ts'
-import { advance, start, batchSize, collectionRounds } from './engine.ts'
+import { archiveIds, cards } from './deck.ts'
+import { replayRounds, start, batchSize, collectionRounds } from './engine.ts'
 import { predictionCodesV1 } from './predictionCodes.ts'
 
 type Prediction = { ids: string[]; picks: string[][] }
@@ -57,20 +57,19 @@ export function decodePrediction(value: string): unknown {
 }
 
 export function predictionGame(value: string) {
-  if (value.length > 24000) throw new RangeError()
+  if (value.length > 1_500_000) throw new RangeError()
   const { ids, picks } = decodePrediction(value) as Prediction
   if (
     !Array.isArray(ids) ||
     !Array.isArray(picks) ||
     ids.length > archiveIds.length ||
-    !ids.every((id) => archiveIds.includes(id)) ||
+    !ids.every((id) => typeof id === 'string' && Object.hasOwn(cards, id)) ||
     picks.length !== collectionRounds(ids.length)
   )
     throw new RangeError()
-  let game = start('build', ids)
-  for (const selected of picks) {
+  return replayRounds(start('build', ids), picks.length, (_, i) => {
+    const selected = picks[i]
     if (!Array.isArray(selected)) throw new RangeError()
-    game = advance(game, selected)
-  }
-  return game
+    return selected
+  })
 }

@@ -13,5 +13,5 @@ const { name } = Astro.props
 ---
 
 <Main title={pageTitle(name)}>
-  <Play client:load />
+  <Play client:load initialProfile={name === 'profile' || name === 'wishlist'} />
 </Main>

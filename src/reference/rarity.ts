@@ -1,3 +1,4 @@
+import { productIndex, products } from './collections.ts'
 import { productionSize } from './production.ts'
 import { assessments, distribution, stores, type Valuation } from './rarityData.ts'
 
@@ -31,12 +32,23 @@ export function calculateRarity(value: number, exclusivity: number, size: number
   return { value, exclusivity, circulation, weights, score, tier } as const
 }
 
-const ratings = new Map(
-  Object.entries(assessments).map(([id, entry]) => [
+const ratings = new Map<string, ReturnType<typeof calculateRarity>>()
+
+function rate(id: string, channel: keyof typeof distribution, valuation: Valuation) {
+  ratings.set(
     id,
-    calculateRarity(collectibleValue(entry), distribution[entry.channel], productionSize(id)),
-  ]),
-)
+    calculateRarity(collectibleValue(valuation), distribution[channel], productionSize(id)),
+  )
+}
+
+for (const [id, entry] of Object.entries(assessments)) rate(id, entry.channel, entry)
+
+for (const product of products) {
+  const [channel, interest, , comparison, value] = product[9]
+  if (comparison === 'market') rate(product[0], channel, { interest, market: value })
+  else if (comparison === 'comparable') rate(product[0], channel, { interest, comparable: value })
+  else rate(product[0], channel, { interest })
+}
 
 export function rarityDetails(id: string) {
   const rating = ratings.get(id)
@@ -50,6 +62,11 @@ export function rarityOf(id: string) {
 
 export function raritySources(id: string) {
   if (!ratings.has(id)) throw new RangeError('Не задана редкость для выпуска ' + id)
+  const product = productIndex.get(id)
+  if (product) {
+    const report = product[10]
+    return report ? [{ label: 'Тираж выпуска', url: report[1] }] : []
+  }
   const { sales, collectors, store } = assessments[id]!
   const links: { label: string; url: string }[] = []
   if (sales)

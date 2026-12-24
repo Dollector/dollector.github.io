@@ -1,15 +1,15 @@
 ---
 import Main from '../../layouts/Main.astro'
 import Archive from '../../reference/Archive.vue'
-import { archiveIds, cards } from '../../game/deck'
+import { articles, originalEditions } from '../../reference/library'
 import { pageTitle } from '../../game/routes'
 
 export function getStaticPaths() {
-  return [undefined, ...archiveIds].map((id) => ({ params: { id } }))
+  return [undefined, ...originalEditions.map((item) => item.id)].map((id) => ({ params: { id } }))
 }
 
 const { id } = Astro.params
-const title = id ? cards[id]!.name + ' — ' + pageTitle('catalog') : pageTitle('catalog')
+const title = id ? articles.get(id)!.name + ' — ' + pageTitle('catalog') : pageTitle('catalog')
 ---
 
 <Main title={title}>

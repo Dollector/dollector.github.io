@@ -1,12 +1,19 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { ArrowRight, Check, Copy, Link, Pencil, Share2 } from '@lucide/vue'
+import { ArrowRight, Bookmark, Check, Copy, Download, Link, Pencil, Share2 } from '@lucide/vue'
 import { isList, limitName, nameLength, NAME_LIMIT, saveCode, title, type Save } from '../game/share'
 import { sharePath } from '../game/routes'
+import { sealSave } from '../game/transfer'
 import Modal from './Modal.vue'
 
-const props = defineProps<{ game: Save; name?: string; prediction: boolean; results: boolean }>()
-const emit = defineEmits<{ close: []; name: [name: string] }>()
+const props = defineProps<{
+  game: Save
+  name?: string
+  prediction: boolean
+  results: boolean
+  imported?: number
+}>()
+const emit = defineEmits<{ close: []; name: [name: string]; save: [code: string] }>()
 const naming = ref(true)
 const original = props.name ?? ''
 const name = ref(limitName(original))
@@ -14,7 +21,9 @@ const shortened = name.value !== original
 const count = computed(() => nameLength(name.value))
 const mode = computed(() => (props.prediction ? 'Прогноз' : title(props.game)))
 const replay = ref(!isList(props.game) && props.results && !!props.game.history.length)
-const code = computed(() => saveCode(props.game, replay.value, props.prediction, name.value))
+const code = ref('')
+const signing = ref(false)
+const failure = ref('')
 const link = computed(() => new URL(sharePath(code.value), location.origin).href)
 const field = ref<HTMLTextAreaElement>()
 const copied = ref<'code' | 'link'>()
@@ -44,7 +53,10 @@ function updateName(event: Event) {
 }
 
 async function prepare() {
+  if (signing.value) return
   name.value = limitName(name.value.trim())
+  await switchTo(replay.value)
+  if (!code.value) return
   emit('name', name.value)
   naming.value = false
   await nextTick()
@@ -52,17 +64,40 @@ async function prepare() {
 }
 
 async function edit() {
-  switchTo(replay.value)
+  if (signing.value) return
   naming.value = true
+  failure.value = ''
   await nextTick()
   nameField.value?.focus()
 }
 
-function switchTo(value: boolean) {
-  replay.value = value
+async function switchTo(value: boolean) {
+  if (signing.value) return
+  signing.value = true
+  code.value = ''
+  failure.value = ''
   copied.value = undefined
   manual.value = false
   note.value = ''
+  try {
+    const body = saveCode(props.game, value, props.prediction, name.value)
+    code.value = await sealSave(body, value ? props.imported : 0)
+    replay.value = value
+  } catch {
+    failure.value = globalThis.crypto?.subtle
+      ? 'Не удалось создать код. Попробуй ещё раз.'
+      : 'Для подписи нужен HTTPS или localhost.'
+    naming.value = true
+  } finally {
+    signing.value = false
+  }
+}
+function download() {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([code.value], { type: 'text/plain' }))
+  link.download = 'Dollector-' + props.game.mode + '.txt'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 async function copy(kind: 'code' | 'link') {
   const value = kind === 'link' ? link.value : code.value
@@ -107,6 +142,7 @@ async function share() {
         <input
           ref="nameField"
           id="save-name"
+          :disabled="signing"
           :value="name"
           type="text"
           :aria-describedby="shortened ? 'name-count previous-name' : 'name-count'"
@@ -115,10 +151,11 @@ async function share() {
           autocomplete="off"
           placeholder="Можно оставить пустым"
         />
-        <button class="primary" type="submit">Получить код <ArrowRight /></button>
+        <p v-if="failure" class="warn" role="alert">{{ failure }}</p>
+        <button class="primary" type="submit" :disabled="signing">Получить код <ArrowRight /></button>
       </form>
       <template v-else>
-        <button class="save-label" title="Изменить название" @click="edit">
+        <button class="save-label" :disabled="signing" title="Изменить название" @click="edit">
           <span
             >{{ mode
             }}<strong v-if="name">
@@ -133,8 +170,8 @@ async function share() {
           role="group"
           aria-label="Что отправить"
         >
-          <button :aria-pressed="!replay" @click="switchTo(false)">Партия</button>
-          <button :aria-pressed="replay" @click="switchTo(true)">
+          <button :disabled="signing" :aria-pressed="!replay" @click="switchTo(false)">Партия</button>
+          <button :disabled="signing" :aria-pressed="replay" @click="switchTo(true)">
             {{ prediction ? 'Прогноз' : 'Повтор' }}
           </button>
         </div>
@@ -167,13 +204,26 @@ async function share() {
           :value="manual ? link : code"
           @click="field?.select()"
         />
-        <button ref="copyButton" class="primary" @click="copy('code')">
+        <button ref="copyButton" class="primary" :disabled="!code" @click="copy('code')">
           <Check v-if="copied === 'code'" /><Copy v-else />Скопировать код
         </button>
-        <button class="secondary" @click="copy('link')">
+        <button v-if="link.length <= 7400" class="secondary" :disabled="!code" @click="copy('link')">
           <Check v-if="copied === 'link'" /><Link v-else />Скопировать ссылку
         </button>
-        <button v-if="native" class="link" @click="share"><Share2 />Поделиться</button>
+        <button v-if="code.length > 1600" class="secondary" @click="download">
+          <Download />Скачать файл
+        </button>
+        <button
+          v-if="game.mode !== 'wishlist'"
+          class="secondary"
+          :disabled="!code"
+          @click="emit('save', code)"
+        >
+          <Bookmark />Сохранить в профиль
+        </button>
+        <button v-if="native && link.length <= 7400" class="link" :disabled="!code" @click="share">
+          <Share2 />Поделиться
+        </button>
         <span class="feedback" role="status">{{ note }}</span>
       </template>
     </section>

@@ -1,29 +1,39 @@
 <script setup lang="ts">
-import { onMounted, useTemplateRef } from 'vue'
-import { Moon, Sun, BookOpen, Gamepad2, Ticket } from '@lucide/vue'
+import { onMounted, useTemplateRef, watch } from 'vue'
+import { Moon, Sun, BookOpen, Gamepad2, Ticket, UserRound } from '@lucide/vue'
 import { brandMark } from '../art/brand'
 import { pagePath } from '../game/routes'
-defineProps<{ page: 'archive' | 'games' }>()
+const props = defineProps<{ page: 'archive' | 'games' | 'profile' }>()
 const emit = defineEmits<{ code: [] }>()
 const sections = useTemplateRef('sections')
 
-onMounted(() => {
+function finishSlide() {
+  sections.value?.classList.remove('mark-ready')
+  delete document.documentElement.dataset.sectionEntry
+}
+
+function slide(previous: string) {
   const nav = sections.value
-  const classes = document.documentElement.classList
-  if (!nav || !classes.contains('section-entry')) return
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    classes.remove('section-entry')
-    return
-  }
-  const from = nav.querySelector('a:not([aria-current])')?.getBoundingClientRect()
+  if (!nav || previous === props.page || matchMedia('(prefers-reduced-motion: reduce)').matches)
+    return finishSlide()
+  nav.classList.remove('mark-ready')
+  const from = nav.querySelector(`a[data-page="${previous}"]`)?.getBoundingClientRect()
   const to = nav.querySelector('a[aria-current]')?.getBoundingClientRect()
-  if (from?.width && to?.width) {
-    nav.style.setProperty('--mark-offset', from.left - to.left + 'px')
-    nav.style.setProperty('--mark-ratio', String(from.width / to.width))
-  }
-  nav.addEventListener('animationend', () => classes.remove('section-entry'), { once: true })
+  if (!from?.width || !to?.width) return finishSlide()
+  nav.style.setProperty('--mark-offset', from.left - to.left + 'px')
+  nav.style.setProperty('--mark-ratio', String(from.width / to.width))
   nav.classList.add('mark-ready')
+}
+
+onMounted(() => {
+  const previous = document.documentElement.dataset.sectionEntry
+  if (previous) slide(previous)
 })
+watch(
+  () => props.page,
+  (_, previous) => slide(previous),
+  { flush: 'post' },
+)
 
 function switchTheme() {
   window.dispatchEvent(new Event('dollector-theme'))
@@ -43,12 +53,24 @@ function switchTheme() {
           <span>Dollector</span>
         </a>
       </div>
-      <nav ref="sections" aria-label="Разделы">
-        <a :href="pagePath('play')" :aria-current="page === 'games' ? 'page' : undefined"
+      <nav ref="sections" aria-label="Разделы" @animationend="finishSlide">
+        <a
+          data-page="games"
+          :href="pagePath('play')"
+          :aria-current="page === 'games' ? 'page' : undefined"
           ><Gamepad2 />Режимы</a
         >
-        <a :href="pagePath('catalog')" :aria-current="page === 'archive' ? 'page' : undefined"
+        <a
+          data-page="archive"
+          :href="pagePath('catalog')"
+          :aria-current="page === 'archive' ? 'page' : undefined"
           ><BookOpen />Каталог</a
+        >
+        <a
+          data-page="profile"
+          :href="pagePath('profile')"
+          :aria-current="page === 'profile' ? 'page' : undefined"
+          ><UserRound />Профиль</a
         >
         <button type="button" aria-haspopup="dialog" @click="emit('code')"><Ticket />Ввести код</button>
       </nav>

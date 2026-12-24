@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { caseOdds, cases, newCases, openBox } from '../src/game/cases.ts'
+import { caseOdds, casesFor, cases, newCases, openBox } from '../src/game/cases.ts'
 import { cards, casePool, tiers } from '../src/game/deck.ts'
-import { seededRandom } from '../src/game/engine.ts'
 import { rarityV2 } from '../src/game/rarityV2.ts'
 import { rarityOf } from '../src/reference/rarity.ts'
 
@@ -16,7 +15,13 @@ function close(actual, expected) {
 test('case odds: rarer editions have strictly lower base weights across all filtered pools', () => {
   assert.ok(groups.every((group) => group.length))
   const full = caseOdds(catalog)
-  full.normal.forEach((chance, i) => close(chance, [0.55, 0.27, 0.12, 0.05, 0.0095, 0.0005][i]))
+  close(
+    full.normal.reduce((a, b) => a + b, 0),
+    1,
+  )
+  caseOdds(casesFor(3)[0].pool, 3).normal.forEach((chance, i) =>
+    close(chance, [0.55, 0.27, 0.12, 0.05, 0.0095, 0.0005][i]),
+  )
   const base = groups.map((group, tier) => full.normal[tier] / group.length)
   assert.ok(base.every((weight, i) => weight > 0 && (!i || weight < base[i - 1])))
   for (const pool of [...cases.map((box) => box.pool), groups.map((group) => group[0])]) {
@@ -47,7 +52,7 @@ test('case odds: empty pools, single tiers and original independent odds', () =>
 
 test('case odds: V2 keeps its own edition counts and previous probabilities', () => {
   assert.deepEqual(
-    tiers.map((_, tier) => catalog.filter((id) => rarityV2(id) === tier).length),
+    tiers.map((_, tier) => casesFor(2)[0].pool.filter((id) => rarityV2(id) === tier).length),
     [158, 338, 255, 140, 47, 11],
   )
   assert.throws(() => rarityV2('UNKNOWN'), RangeError)
@@ -58,7 +63,9 @@ test('case odds: V2 keeps its own edition counts and previous probabilities', ()
   assert.deepEqual(old.guaranteed, [0, 0, 0, 0, 0, 1])
 })
 
-test('case odds: each line honors the displayed odds and preserves unavailable guarantees', () => {
+test('case odds: each line honors the displayed odds and preserves unavailable guarantees', (t) => {
+  let ticket = 0
+  t.mock.method(crypto, 'getRandomValues', (words) => words.fill(Math.floor(ticket * 2 ** 32)))
   let deferred = 0
   for (const [box, { pool }] of cases.entries()) {
     for (const line of new Set(pool.map((id) => cards[id].line))) {
@@ -69,18 +76,21 @@ test('case odds: each line honors the displayed odds and preserves unavailable g
       if (!available) deferred++
       for (const pity of [0, 8, 9]) {
         const game = { ...newCases([line], box, eligible.length + pity), pity }
-        const next = openBox(game, box)
-        const { id, tier } = next.history[0]
-        assert.ok(eligible.includes(id))
-        assert.equal(tier, rarityOf(id))
         const odds = pity === 9 && available ? guaranteed : normal
-        const lower = odds.slice(0, tier).reduce((sum, p) => sum + p, 0)
-        const ticket = seededRandom(game.seed)()
-        assert.ok(ticket >= lower && ticket < lower + odds[tier])
-        assert.equal(next.pity, tier >= 2 ? 0 : Math.min(pity + 1, 9))
-        if (pity === 9 && !available) {
-          assert.equal(openBox(next, box).pity, 9)
+        let lower = 0
+        for (const [tier, chance] of odds.entries()) {
+          if (!chance) continue
+          ticket = lower + chance / 2
+          const next = openBox(game, box)
+          const reward = next.history[0]
+          assert.ok(eligible.includes(reward.id))
+          assert.equal(reward.tier, tier)
+          assert.equal(rarityOf(reward.id), tier)
+          assert.equal(next.pity, tier >= 2 ? 0 : Math.min(pity + 1, 9))
+          if (pity === 9 && !available) assert.equal(openBox(next, box).pity, 9)
+          lower += chance
         }
+        close(lower, 1)
       }
     }
   }

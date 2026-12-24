@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { medal } from '../src/art/medals.ts'
 import { archiveIds } from '../src/game/deck.ts'
 import { bracketTree } from '../src/game/bracket.ts'
 import { canSavePng } from '../src/game/bracketExport.ts'
@@ -38,8 +39,8 @@ function portrait(id) {
   return readFileSync(new URL('../public/portraits/' + id + '.jpg', import.meta.url))
 }
 
-test('bracket image: every catalog entry has a local JPEG portrait', () => {
-  for (const id of archiveIds) {
+test('bracket image: every original catalog entry has a local JPEG portrait', () => {
+  for (const id of archiveIds.slice(0, 949)) {
     const file = portrait(id)
     assert.equal(file.readUInt16BE(0), 0xffd8, id)
     assert.equal(file.readUInt16BE(file.length - 2), 0xffd9, id)
@@ -85,6 +86,19 @@ test('bracket image: group winners keep the square portrait instead of a circula
     assert.equal(svg.match(/clip-path="url\(#portrait\)"/g).length, group ? 3 : 2)
     assert.equal(svg.includes('clip-path="url(#medallion)"'), !group)
   }
+})
+
+test('bracket image: a new edition only accepts its own generated artwork', () => {
+  const ids = archiveIds.slice(949, 951)
+  const game = advance(start('cup', ids), [ids[0]])
+  const { svg } = bracketImage(game, (id) => ({
+    name: id,
+    caption: id,
+    color: '#ffffff',
+    photo: id === ids[0] ? medal(id) : medal(id) + 'bad',
+  }))
+  assert.ok(svg.includes(medal(ids[0])))
+  assert.ok(!svg.includes(medal(ids[1])))
 })
 
 test('bracket image: broken and external photo sources fall back to initials', () => {

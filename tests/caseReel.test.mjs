@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { caseReel, tierColors } from '../src/game/caseReel.ts'
-import { caseCode, cases, newCases, openBox, readCases } from '../src/game/cases.ts'
+import { caseCode, casesFor, cases, newCases, openBox, readCases } from '../src/game/cases.ts'
 import { cards, casePool, tiers } from '../src/game/deck.ts'
 import { rarityV2 } from '../src/game/rarityV2.ts'
 import { rarityOf } from '../src/reference/rarity.ts'
@@ -26,8 +26,9 @@ test('case reel: every stop matches the saved opening and uses only eligible edi
       }
       assert.deepEqual(game, initial)
       const restored = readCases(caseCode(game, true))
-      assert.deepEqual(caseReel(pool, restored, reward), reel)
-      assert.deepEqual(openBox(restored, box), next)
+      const saved = readCases(caseCode(next, true))
+      assert.deepEqual(saved, next)
+      assert.deepEqual(caseReel(pool, restored, saved.history.at(-1)), reel)
       game = next
     }
   }
@@ -45,7 +46,7 @@ test('case reel: a single eligible edition and the guaranteed rare opening work 
 test('case reel: a large pool displays distinct cards and leaves room around both ends', () => {
   const game = newCases([], 0, 100)
   const reward = openBox(game, 0).history[0]
-  const { slots, start, target } = caseReel(cases[0].pool, game, reward)
+  const { slots, start, target } = caseReel(casesFor(game.version)[0].pool, game, reward)
   assert.equal(new Set(slots.map(({ id }) => id)).size, slots.length)
   assert.ok(start >= 4 && slots.length - target > 4)
 })
@@ -55,7 +56,7 @@ test('case reel: V2 uses the previous grades for all slots, including guaranteed
   for (const pity of [0, 9]) {
     const game = { ...start, pity }
     const reward = openBox(game, 0).history[0]
-    const { slots, target } = caseReel(cases[0].pool, game, reward)
+    const { slots, target } = caseReel(casesFor(game.version)[0].pool, game, reward)
     assert.deepEqual(slots[target], { id: reward.id, tier: reward.tier })
     assert.ok(slots.every(({ id, tier }) => tier === rarityV2(id)))
     if (pity === 9) assert.ok(slots.every(({ tier }) => tier >= 2))
@@ -64,7 +65,7 @@ test('case reel: V2 uses the previous grades for all slots, including guaranteed
 
 test('case reel: the original version still lands on the original independently rolled tier', () => {
   const game = readCases('DL-B-62222-3DE22-88G')
-  const reward = openBox(game, 3).history[0]
+  const reward = readCases('DL-B-62222-3DE23-E2CQ').history[0]
   const { slots, target } = caseReel(cases[3].pool, game, reward)
   assert.deepEqual(slots[target], { id: 'MHG3CARFFS', tier: 5 })
 })

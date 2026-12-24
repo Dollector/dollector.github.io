@@ -1,3 +1,4 @@
+import { productIndex } from './collections.ts'
 import { estimatedRuns } from './estimatedRuns.ts'
 
 export type Production = {
@@ -143,6 +144,15 @@ function estimatedSize(id: string) {
 }
 
 export function productionSize(id: string) {
+  const product = productIndex.get(id)
+  if (product) {
+    const [channel, , estimate] = product[9]
+    if (channel === 'unreleased' || channel === 'unconfirmed') return null
+    const upper = product[10]?.[2]
+    const count = upper ? (product[7] + upper) / 2 : product[7] || estimate
+    if (!Number.isFinite(count) || count <= 0) throw new RangeError('Не задан тираж для выпуска ' + id)
+    return count
+  }
   if (Object.hasOwn(exceptions, id)) return null
   const entry = production[id]
   if (!entry?.count) return estimatedSize(id)
@@ -151,9 +161,28 @@ export function productionSize(id: string) {
 
 export function runFor(id: string): Run {
   if (Object.hasOwn(exceptions, id)) return exceptions[id]!
+  const product = productIndex.get(id)
+  const report = product?.[10]
+  const size = productionSize(id)
+  if (product?.[9][0] === 'unconfirmed')
+    return { label: 'Вне серии', note: 'Прототип или заводской вариант' }
+  if (size === null) return { label: 'Серийно не выпускали', note: 'Вне розничного тиража' }
+  if (report && product) {
+    const [kind, source, upper] = report
+    const range = quantity.format(product[7]) + (upper ? '–' + quantity.format(upper) : '')
+    const notes = {
+      exact: 'Источник',
+      limit: 'Лимит выпуска',
+      numbered: 'Нумерованные экземпляры',
+      catalog: 'По данным каталога',
+      estimate: 'Оценка коллекционеров',
+    }
+    const prefix = kind === 'limit' ? 'До ' : kind === 'estimate' ? '~' : ''
+    return { label: prefix + range, note: notes[kind], source }
+  }
   const entry = production[id]
   if (!entry?.count) {
-    return { label: '~' + quantity.format(estimatedSize(id)), note: 'Оценка Dollector' }
+    return { label: '~' + quantity.format(size), note: 'Оценка Dollector' }
   }
   const { count, upper, kind, scope, source } = entry
   const value = quantity.format(count) + (upper ? '–' + quantity.format(upper) : '')

@@ -6,6 +6,7 @@ const origin = 'https://example.org'
 const paths = {
   play: '',
   catalog: 'catalog/',
+  profile: 'profile/',
   build: 'collection/',
   cup: 'championship/',
   guess: 'prediction/',

@@ -1,15 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
-import { ArrowRight, ArrowLeftRight, Play, RotateCcw, StepForward } from '@lucide/vue'
-import {
-  compatible,
-  editionId,
-  isList,
-  readSave,
-  title,
-  type SharedSave,
-  type Party,
-} from '../game/share'
+import { MAX_TRANSFER_LENGTH } from '../game/codes'
+import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { ArrowRight, ArrowLeftRight, Play, RotateCcw, StepForward, FileUp } from '@lucide/vue'
+import { maxProfileLength, profileInput, readProfile, type Snapshot } from '../profile/code'
+import { compatible, editionId, isList, title, type SharedSave, type Party } from '../game/share'
+import { openTransfer, type Transfer } from '../game/transfer'
 import { MAX_OPENINGS } from '../game/cases'
 import { countText } from '../reference/search'
 import Modal from './Modal.vue'
@@ -22,13 +17,40 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   edition: [id: string]
-  start: [challenge: SharedSave, resume: boolean]
-  watch: [game: Party, other?: Party, name?: string, otherName?: string]
+  profile: [snapshot: Snapshot]
+  start: [challenge: SharedSave, resume: boolean, imported: number]
+  watch: [game: Party, other?: Party, name?: string, otherName?: string, imported?: number]
 }>()
 
 const text = ref('')
+const file = ref<HTMLInputElement>()
+const busy = ref(false)
+let disposed = false
+onBeforeUnmount(() => {
+  disposed = true
+})
+async function openFile() {
+  const source = file.value?.files?.[0]
+  if (!source || busy.value) return
+  file.value!.value = ''
+  if (source.size > maxProfileLength + 1024) {
+    error.value = 'Файл слишком большой.'
+    return
+  }
+  try {
+    busy.value = true
+    text.value = (await source.text()).trim()
+  } catch {
+    error.value = 'Не удалось прочитать файл.'
+    return
+  } finally {
+    busy.value = false
+  }
+  if (!disposed) await check(text.value)
+}
 const error = ref('')
-const incoming = shallowRef<SharedSave>()
+const transfer = shallowRef<Transfer>()
+const incoming = computed(() => transfer.value?.save)
 const party = computed(() => {
   const game = incoming.value?.game
   return game && !isList(game) ? game : undefined
@@ -46,15 +68,27 @@ const canResume = computed(() => {
 const titleText = computed(() =>
   props.compare ? 'Сравнить результаты' : incoming.value ? title(incoming.value.game) : 'Ввести код',
 )
-function check(value: string) {
+async function check(value: string) {
+  if (busy.value) return
   error.value = ''
   try {
+    if (value.length > maxProfileLength + 1024) throw new RangeError()
+    const profile = !props.compare && profileInput(value)
+    if (profile) {
+      busy.value = true
+      const verified = await readProfile(profile)
+      if (!disposed) emit('profile', verified)
+      return
+    }
     const id = !props.compare && editionId(value)
     if (id) {
       emit('edition', id)
       return
     }
-    const challenge = readSave(value)
+    busy.value = true
+    const result = await openTransfer(value)
+    if (disposed) return
+    const challenge = result.save
     if (props.compare) {
       if (isList(challenge.game)) {
         error.value = 'Это список кукол. Для сравнения нужен код повтора.'
@@ -69,9 +103,14 @@ function check(value: string) {
         return
       }
       emit('watch', props.compare, challenge.game, undefined, challenge.name)
-    } else incoming.value = challenge
+    } else transfer.value = result
   } catch {
-    error.value = 'Код не распознан. Проверь, что он скопирован целиком.'
+    error.value =
+      busy.value && !globalThis.crypto?.subtle
+        ? 'Для проверки подписи нужен HTTPS или localhost.'
+        : 'Код не распознан. Проверь, что он скопирован целиком.'
+  } finally {
+    busy.value = false
   }
 }
 if (props.initial) check(props.initial)
@@ -85,9 +124,21 @@ if (props.initial) check(props.initial)
           · <bdi>{{ incoming.name }}</bdi></span
         >
       </h2>
+      <p v-if="transfer" class="hint provenance">
+        <template v-if="transfer.source === 'legacy'">Старый код без подписи</template>
+        <template v-else-if="transfer.source === 'local'">
+          Код подписан в этом браузере<template v-if="transfer.imported">
+            · Из кода {{ transfer.imported }} из {{ party?.history.length }}</template
+          >
+        </template>
+        <template v-else>Код из другого браузера</template>
+        <span v-if="transfer.signer" :title="transfer.signer">
+          · {{ transfer.signer.slice(0, 12) }}</span
+        >
+      </p>
       <template v-if="incoming && isList(incoming.game)">
         <p class="hint">{{ countText(incoming.game.items.length) }}</p>
-        <button class="primary" @click="emit('start', incoming, false)">
+        <button class="primary" @click="emit('start', incoming, false, 0)">
           {{ incoming.game.mode === 'wishlist' ? 'Открыть вишлист' : 'Открыть тир-лист' }}<ArrowRight />
         </button>
       </template>
@@ -104,14 +155,14 @@ if (props.initial) check(props.initial)
         <button
           v-if="party.mode !== 'recording'"
           class="primary"
-          @click="emit('start', incoming, false)"
+          @click="emit('start', incoming, false, 0)"
         >
           <Play />{{ party.history.length ? 'Сыграть и сравнить' : 'Начать игру' }}
         </button>
         <button
           v-if="party.history.length"
           :class="party.mode === 'recording' ? 'primary' : 'secondary'"
-          @click="emit('watch', party, undefined, incoming.name)"
+          @click="emit('watch', party, undefined, incoming.name, undefined, transfer?.imported)"
         >
           <RotateCcw />Посмотреть повтор
         </button>
@@ -122,7 +173,11 @@ if (props.initial) check(props.initial)
         >
           <ArrowLeftRight />Сравнить с моей партией
         </button>
-        <button v-if="canResume" class="link" @click="emit('start', incoming, true)">
+        <button
+          v-if="canResume"
+          class="link"
+          @click="emit('start', incoming, true, transfer?.imported ?? 0)"
+        >
           <StepForward />Продолжить отсюда
         </button>
       </template>
@@ -130,14 +185,15 @@ if (props.initial) check(props.initial)
         <label for="game-code" class="hint">{{
           compare
             ? 'Вставь код повтора или ссылку другого игрока.'
-            : 'Вставь ссылку или код игры, списка, повтора или выпуска.'
+            : 'Вставь ссылку или код профиля, игры, списка, повтора или выпуска.'
         }}</label>
         <textarea
           id="game-code"
           class="token"
           v-model="text"
           rows="3"
-          maxlength="32000"
+          :maxlength="compare ? MAX_TRANSFER_LENGTH : maxProfileLength + 1024"
+          :disabled="busy"
           placeholder="DL-…"
           autocomplete="off"
           spellcheck="false"
@@ -146,9 +202,15 @@ if (props.initial) check(props.initial)
           @keydown.enter.exact.prevent="check(text)"
         />
         <p v-if="error" class="warn" role="alert">{{ error }}</p>
-        <button type="submit" class="primary" :disabled="!text.trim()">
-          {{ compare ? 'Сравнить' : 'Открыть' }}<ArrowRight />
+        <button type="submit" class="primary" :disabled="busy || !text.trim()">
+          {{ busy ? 'Проверяем…' : compare ? 'Сравнить' : 'Открыть' }}<ArrowRight />
         </button>
+        <template v-if="!compare">
+          <input ref="file" type="file" hidden accept=".txt,text/plain" @change="openFile" />
+          <button type="button" class="secondary" :disabled="busy" @click="file?.click()">
+            <FileUp />Открыть из файла
+          </button>
+        </template>
       </form>
     </section>
   </Modal>

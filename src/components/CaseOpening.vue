@@ -65,7 +65,7 @@ async function reveal() {
               :aria-label="'Подробнее о кукле ' + card.name"
               @click="emit('detail', reward.id)"
             >
-              <img :src="portraitPath(reward.id)" alt="" @load="preview = true" />
+              <img v-if="!card.franchise" :src="portraitPath(reward.id)" alt="" @load="preview = true" />
               <Art :id="reward.id" priority large />
             </button>
             <template v-if="!opening">

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { Check, ChevronRight, Info, RotateCcw, History } from '@lucide/vue'
-import { caption, cards, casePool, lines, tiers } from '../game/deck'
+import { caption, cards, casePool, lineOptions, brandNames, tiers } from '../game/deck'
 import {
-  cases,
+  casesFor,
   caseOdds,
   newCases,
   openBox,
@@ -20,17 +20,52 @@ import FacetPicker from './FacetPicker.vue'
 import Jewel from './Jewel.vue'
 import Modal from './Modal.vue'
 
-const props = defineProps<{ game: BoxGame; challenge: boolean; name?: string }>()
+const props = defineProps<{ game: BoxGame; challenge: boolean; name?: string; imported?: number }>()
 const emit = defineEmits<{ update: [game: BoxGame]; detail: [id: string]; replay: []; reset: [] }>()
 const percent = new Intl.NumberFormat('ru', { style: 'percent', maximumFractionDigits: 3 })
-const available = computed(() =>
-  cases.map((item) => ({ ...item, pool: casePool(item.pool, props.game.series) })),
+const rack = ref<HTMLElement>()
+const options = computed(() =>
+  props.game.version >= 4
+    ? lineOptions(props.game.franchises ?? [], props.game.photosOnly)
+    : lineOptions(['Monster High']),
 )
+const available = computed(() =>
+  casesFor(props.game.version).map((item) => ({
+    ...item,
+    pool: casePool(item.pool, props.game.series, props.game.franchises, props.game.photosOnly),
+  })),
+)
+const order = computed(() => {
+  const ids = available.value.map((_, i) => i)
+  if (props.game.version >= 4) ids.splice(1, 0, ids.pop()!)
+  return ids.filter((i) => available.value[i]!.pool.length)
+})
+function scrollRack(direction: number) {
+  const el = rack.value
+  if (el)
+    el.scrollBy({
+      left: el.clientWidth * 0.85 * direction,
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    })
+}
 const active = ref(props.game.history.at(-1)?.box ?? props.game.first)
+watch(
+  [rack, active],
+  ([el]) => {
+    const selected = el?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (!el || !selected) return
+    const area = el.getBoundingClientRect()
+    const card = selected.getBoundingClientRect()
+    if (card.left < area.left || card.right > area.right)
+      el.scrollBy({ left: card.left - area.left + (card.width - area.width) / 2, behavior: 'instant' })
+  },
+  { flush: 'post' },
+)
 const box = computed(() => available.value[active.value]!)
 const odds = computed(() => caseOdds(box.value.pool, props.game.version))
 const onlyRare = computed(() => !odds.value.normal[0] && !odds.value.normal[1])
 const chances = ref(false)
+const failed = ref(false)
 const before = shallowRef<BoxGame>()
 const displayed = computed(() => before.value ?? props.game)
 const rewards = computed(() =>
@@ -53,16 +88,39 @@ function choose(index: number) {
   active.value = index
   if (!props.game.history.length && !props.challenge) emit('update', { ...props.game, first: index })
 }
-function filter(series: string[]) {
-  active.value = 0
-  emit('update', newCases(series, 0, props.game.seed, props.game.version))
+function filter(series: string[], brands = props.game.franchises, photosOnly = !!props.game.photosOnly) {
+  const { seed, version } = props.game
+  const selected = casesFor(version)[active.value]!
+  if (
+    photosOnly === !!props.game.photosOnly ||
+    !casePool(selected.pool, series, brands, photosOnly).length
+  ) {
+    active.value = 0
+    rack.value?.scrollTo(0, 0)
+  }
+  emit('update', newCases(series, active.value, seed, version, brands, photosOnly))
+}
+function changeScope(brands: string[], photosOnly = !!props.game.photosOnly) {
+  const allowed = new Set(lineOptions(brands, photosOnly))
+  filter(
+    props.game.series.filter((name) => allowed.has(name)),
+    brands,
+    photosOnly,
+  )
 }
 function cycle() {
   quantity.value = count.value === limit.value ? 1 : count.value + 1
 }
 function open() {
   if (before.value || !count.value || !box.value.pool.length) return
-  const next = openBox(props.game, active.value, count.value)
+  let next: BoxGame
+  try {
+    next = openBox(props.game, active.value, count.value)
+  } catch {
+    failed.value = true
+    return
+  }
+  failed.value = false
   before.value = props.game
   emit('update', next)
 }
@@ -86,33 +144,64 @@ function detail(id: string) {
         <RotateCcw />Новая партия
       </button>
     </header>
+    <template v-if="!displayed.history.length && !challenge && game.version >= 4">
+      <button
+        class="link photo-filter"
+        :aria-pressed="!!game.photosOnly"
+        @click="changeScope(game.franchises ?? [], !game.photosOnly)"
+      >
+        <span><Check v-if="game.photosOnly" /></span>Только с фото
+      </button>
+      <FacetPicker
+        :model-value="game.franchises ?? []"
+        @update:model-value="changeScope"
+        title="Франшизы"
+        placeholder="Найти франшизу"
+        :options="brandNames"
+      />
+    </template>
     <FacetPicker
       v-if="!displayed.history.length && !challenge"
       :model-value="game.series"
       @update:model-value="filter"
       title="Линейки"
       placeholder="Найти линейку"
-      :options="lines"
+      :options="options"
     />
-    <p v-else class="hint">{{ game.series.length ? game.series.join(' · ') : 'Все линейки' }}</p>
+    <p v-else class="hint">
+      {{
+        [...(game.franchises ?? []), ...game.series].join(' · ') ||
+        (game.version >= 4 ? 'Все линейки' : 'Monster High')
+      }}
+      <template v-if="game.photosOnly"> · Только с фото</template>
+    </p>
     <p v-if="game.version !== CASE_VERSION" class="hint">
       Здесь действуют старые правила редкости. Чтобы играть по шкале из каталога, начни новую партию.
     </p>
-    <div class="boxes" role="group" aria-label="Выбери шкатулку">
+    <div class="rack-nav" v-if="order.length > 1">
+      <strong>{{ box.name }}</strong>
+      <button class="circle" aria-label="Предыдущие шкатулки" @click="scrollRack(-1)">
+        <ChevronRight style="transform: rotate(180deg)" />
+      </button>
+      <button class="circle" aria-label="Следующие шкатулки" @click="scrollRack(1)">
+        <ChevronRight />
+      </button>
+    </div>
+    <div ref="rack" class="boxes" role="group" aria-label="Выбери шкатулку">
       <button
-        v-for="(item, i) in available"
-        :key="item.name"
+        v-for="i in order"
+        :key="i"
         class="case"
-        :style="{ '--glaze': item.color, '--hue': item.hue + 'deg' }"
+        :style="{ '--glaze': available[i]!.color, '--hue': available[i]!.hue + 'deg' }"
         :aria-pressed="active === i"
-        :disabled="!item.pool.length"
+        :aria-label="available[i]!.name"
         @click="choose(i)"
       >
         <span class="case-art"><Jewel /></span>
         <span class="case-info">
-          <span class="case-title">{{ item.name }}</span>
+          <span class="case-title">{{ available[i]!.name }}</span>
           <span class="case-total">
-            {{ item.pool.length ? countText(item.pool.length) : 'Нет выпусков' }}
+            {{ countText(available[i]!.pool.length) }}
           </span>
         </span>
         <span class="selection" aria-hidden="true"><Check v-if="active === i" /></span>
@@ -144,6 +233,7 @@ function detail(id: string) {
         <button v-else class="primary" @click="emit('replay')">Итоги партии</button>
       </div>
     </div>
+    <p v-if="failed" class="warn" role="alert">Открытие не удалось. Попробуй ещё раз.</p>
     <div v-if="displayed.history.length" class="recents">
       <div class="recent-title">
         <h2>Открыто · {{ displayed.history.length }}</h2>
@@ -162,7 +252,12 @@ function detail(id: string) {
           <span
             ><strong>{{ cards[entry.id]!.name }}</strong
             ><small>{{ caption(cards[entry.id]!) }}</small
-            ><b>{{ tiers[entry.tier] }}</b></span
+            ><b
+              >{{ tiers[entry.tier]
+              }}<template v-if="imported && displayed.history.length - i <= imported">
+                · Из кода</template
+              ></b
+            ></span
           >
         </button>
       </div>
@@ -236,6 +331,25 @@ function detail(id: string) {
 .case-heading h1 {
   overflow-wrap: anywhere;
 }
+.photo-filter {
+  color: var(--muted);
+}
+.photo-filter[aria-pressed='true'] {
+  color: var(--accent);
+}
+.photo-filter span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+}
+.photo-filter[aria-pressed='true'] span {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--panel);
+}
 .case-heading bdi {
   font-weight: 550;
   font-style: italic;
@@ -249,7 +363,8 @@ function detail(id: string) {
 }
 .boxes {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(145px, 19%, 226px);
   gap: clamp(10px, 1.4vw, 20px);
   margin-top: 18px;
 }
@@ -468,52 +583,6 @@ function detail(id: string) {
     transform: translateY(-4px) scale(1.03);
   }
 }
-@media (max-width: 960px) {
-  .boxes {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .case:first-child {
-    grid-column: 1 / -1;
-  }
-}
-@media (min-width: 621px) and (max-width: 960px), (max-width: 340px) {
-  .boxes .case {
-    display: grid;
-    grid-template-columns: clamp(54px, 12vw, 96px) minmax(0, 1fr);
-    text-align: left;
-    gap: 3px 8px;
-    padding: 8px 40px 8px 8px;
-    background-position: top left;
-  }
-  .boxes .case-art {
-    width: 100%;
-  }
-  .boxes .selection {
-    right: 12px;
-    top: calc(50% - 12px);
-  }
-}
-@media (min-width: 341px) and (max-width: 620px) {
-  .case {
-    gap: 4px;
-    padding: 9px;
-  }
-  .case-art {
-    width: clamp(66px, 20vw, 94px);
-  }
-  .case:first-child {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    text-align: left;
-    gap: 2px 14px;
-  }
-  .selection {
-    right: 7px;
-    top: 7px;
-    width: 21px;
-    height: 21px;
-  }
-}
 @media (max-width: 700px) {
   .case-title {
     font-size: min(11.5cqi, 1.12rem);
@@ -538,12 +607,51 @@ function detail(id: string) {
     font-size: 0.84rem;
   }
 }
-@media (max-width: 340px) {
+.rack-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.rack-nav strong {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.rack-nav .circle {
+  width: 36px;
+}
+.boxes {
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  padding: 5px 2px 12px;
+  margin: 6px -2px 0;
+}
+.boxes .case {
+  scroll-snap-align: start;
+  justify-content: center;
+  text-align: center;
+  padding: 12px 8px;
+  gap: 5px;
+}
+.boxes .case-art {
+  width: 76%;
+  max-width: 145px;
+}
+.boxes .case-title {
+  font-size: clamp(16px, 1.55vw, 21px);
+}
+.boxes .selection {
+  top: 8px;
+  right: 8px;
+}
+@media (max-width: 600px) {
   .boxes {
-    grid-template-columns: minmax(0, 1fr);
+    grid-auto-columns: min(68%, 156px);
   }
-  .case-title {
-    font-size: min(11.5cqi, 1.08rem);
+  .boxes .case-art {
+    width: 84px;
   }
 }
 </style>

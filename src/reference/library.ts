@@ -4,8 +4,12 @@ import { modern } from './modern.ts'
 import { photos } from './photos.ts'
 import { releases } from './releases.ts'
 import { series } from './series.ts'
+import { brands, brandCode, products } from './collections.ts'
 
 export interface Article extends Edition {
+  franchise?: string
+  run?: number
+  evidence?: string
   photos: string[]
   variant?: string
   reference?: string
@@ -83,13 +87,42 @@ for (const article of all) {
   else lines.set(item.line, [item])
 }
 
-export const editions = Array.from(lines.values()).flatMap((group) =>
+export const originalEditions = Array.from(lines.values()).flatMap((group) =>
   group.sort((a, b) => a.year - b.year),
 )
 
+export const editions: Article[] = originalEditions.concat(
+  products.map(([id, name, line, year, generation, variant, set, run]) => {
+    const franchise = brands[brandCode(id)]
+    return {
+      id,
+      name,
+      franchise,
+      line,
+      year,
+      generation,
+      variant,
+      set: Boolean(set),
+      run,
+      description: [name, franchise, line === franchise ? '' : line, variant, year]
+        .filter(Boolean)
+        .join(' · '),
+      detail: '',
+      history: '',
+      photos: [],
+      url: '',
+    }
+  }),
+)
+export const articles = new Map(editions.map((item) => [item.id, item]))
+
 export function photoSize(src: string, width: number) {
   if (src.includes('service.mattel.com/')) return src
-  if (src.includes('.wp.com/')) return src + '&w=' + Math.min(width, 800)
+  if (src.startsWith('https://static.wikia.nocookie.net/shopkins/'))
+    return src.replace('/revision/latest?', '/revision/latest/scale-to-width-down/' + width + '?')
+  if (src.includes('.wp.com/')) return src.split('?')[0] + '?ssl=1&w=' + Math.min(width, 1600)
+  if (src.includes('images.squarespace-cdn.com/'))
+    return src.split('?')[0] + '?format=' + (width <= 500 ? 500 : width <= 1000 ? 1000 : 1500) + 'w'
   if (src.includes('.mattel.com/')) return src + (src.includes('?') ? '&' : '?') + 'width=' + width
   if (src.includes('.walmartimages.com/'))
     return src + '?odnBg=FFFFFF&odnHeight=' + width + '&odnWidth=' + width

@@ -1,10 +1,11 @@
 import type { Tab } from './tabs.ts'
 
-export type Section = Tab | 'play' | 'catalog' | 'share'
+export type Section = Tab | 'play' | 'catalog' | 'share' | 'profile'
 
 export const sections = {
   play: { path: '', title: 'Режимы' },
   catalog: { path: 'catalog', title: 'Каталог' },
+  profile: { path: 'profile', title: 'Профиль' },
   build: { path: 'collection', title: 'Собери коллекцию' },
   cup: { path: 'championship', title: 'Чемпионат' },
   guess: { path: 'prediction', title: 'Прогноз' },
@@ -24,7 +25,10 @@ export function pagePath(section: Section, base = root) {
 }
 
 export function editionPath(id: string, base = root) {
-  return pagePath('catalog', base) + encodeURIComponent(id) + '/'
+  return (
+    pagePath('catalog', base) +
+    (/^[A-Z]{2,3}-\d+$/.test(id) ? '?id=' + encodeURIComponent(id) : encodeURIComponent(id) + '/')
+  )
 }
 
 export function sharePath(code: string, base = root) {
@@ -48,6 +52,6 @@ export function sectionOf(url: URL, base = root): Section {
 
 export function pageTitle(section: Section) {
   if (section === 'play') return 'Dollector — Режимы'
-  if (section === 'catalog') return 'Monster High — Каталог Dollector'
+  if (section === 'catalog') return 'Каталог Dollector'
   return sections[section].title + ' — Dollector'
 }
